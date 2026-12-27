@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 
 import psycopg
+from psycopg import sql
+import re
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 
@@ -19,6 +21,32 @@ def migrate(conn):
             ).fetchone():
                 conn.execute(path.read_text(encoding="utf-8"))
                 conn.execute("INSERT INTO migrations VALUES(%s)", (path.name,))
+
+
+def event_schema(conn, slug):
+    row=conn.execute("SELECT schema_name FROM public.event_directory WHERE slug=%s",(slug,)).fetchone()
+    if not row:
+        raise ValueError("Unknown event")
+    return row[0]
+
+
+def select_schema(conn, schema):
+    conn.execute(sql.SQL("SET LOCAL search_path TO {}, public").format(sql.Identifier(schema)))
+
+
+def create_event(conn, slug, title):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}",slug) or slug=="default":
+        raise ValueError("Use a new lowercase event slug.")
+    schema="event_"+slug.replace("-","_")
+    conn.execute("SELECT pg_advisory_xact_lock(820151)")
+    if conn.execute("SELECT 1 FROM public.event_directory WHERE slug=%s",(slug,)).fetchone():
+        raise ValueError("Event already exists")
+    conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+    select_schema(conn,schema)
+    base=(MIGRATIONS/"001_base.sql").read_text(encoding="utf-8")
+    conn.execute(base)
+    conn.execute("UPDATE settings SET title=%s",(title,))
+    conn.execute("INSERT INTO public.event_directory VALUES(%s,%s)",(slug,schema))
 
 
 def row_factory(cursor):
@@ -41,7 +69,7 @@ def write_lock(conn):
 
 
 def notify(conn):
-    conn.execute("UPDATE runtime SET serial_no=serial_no+1 WHERE id=1")
+    conn.execute("UPDATE public.runtime SET serial_no=serial_no+1 WHERE id=1")
 
 
 class Postgres:

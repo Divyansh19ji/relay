@@ -30,17 +30,18 @@ article:focus{outline:3px solid var(--blue)}.origin{margin-top:9px;display:flex;
 <dialog id="dialog"></dialog><div id="toast" hidden role="status"></div>
 <script>
 const hosted=!!document.documentElement.dataset.hosted
-const $=id=>document.getElementById(id),host=location.pathname==='/host',esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
+const eventPrefix=location.pathname.match(/^\/e\/[a-z0-9-]+/)?.[0]||''
+const $=id=>document.getElementById(id),host=location.pathname.endsWith('/host'),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
 let key=location.hash.slice(1),visitor=Math.random().toString(36).slice(2)+Date.now(),state,tab='All',last='',timer,seq=0
 try{visitor=localStorage.relayVisitor||visitor;localStorage.relayVisitor=visitor;if(host&&!hosted){key=key||sessionStorage.relayKey||'';sessionStorage.relayKey=key;history.replaceState(null,'','/host')}}catch{}
-document.body.className=host?'':'attendee '+(location.pathname==='/embed'?'embed':'')
+document.body.className=host?'':'attendee '+(location.pathname.endsWith('/embed')?'embed':'')
 $('role').textContent=host?'Organizer dashboard':'Audience Q&A'
 function notice(t){clearTimeout(timer);$('toast').textContent=t;$('toast').hidden=false;timer=setTimeout(()=>$('toast').hidden=true,3200)}
 async function api(op,data={}){
  const url=hosted&&host?'/staff/api':'/api'
  const headers={'Content-Type':'application/json','X-Relay':'1'}
  if(!hosted)headers.Authorization='Bearer '+key
- const res=await fetch(url,{method:'POST',headers,body:JSON.stringify({op,visitor,...data}),signal:AbortSignal.timeout(8000)})
+ const res=await fetch(eventPrefix+url,{method:'POST',headers,body:JSON.stringify({op,visitor,...data}),signal:AbortSignal.timeout(8000)})
  if(hosted&&res.status===401){location.replace('/login');throw Error('Session expired')}
  if(hosted&&res.status===410){stream?.close();document.body.textContent='This event has ended.';throw Error('Event ended')}
  const obj=await res.json();if(!res.ok)throw Error(obj.error||'Request failed');return obj
@@ -57,6 +58,7 @@ async function refresh(){
  $('noticeAI').textContent=s.ai?'Your question text will be sent to OpenAI for categorization, duplicate review and summaries. Avoid personal details.':''
  $('ask').hidden=host||s.paused
  if(hosted&&host){
+   if(!$('directoryLink')){const a=document.createElement('a');a.id='directoryLink';a.href='/dashboard';a.textContent='All events';$('controls').append(a)}
    $('controls').firstElementChild.hidden=s.role!=='organizer'
    $('role').textContent=s.role==='organizer'?'Organizer':'Moderator'
    if(!$('logout')){
@@ -176,7 +178,7 @@ function closeDialog(){$('dialog').close()}
 function answer(id){let r=state.rows.find(x=>x.id===id);modal('Organizer answer',`<p style="overflow-wrap:anywhere;margin:12px 0">${esc(r.body)}</p><small>Saving marks this answered. Leave blank for a spoken answer. Reopening removes the published reply.</small><textarea aria-label="Answer" id="reply" maxlength="1200" rows="5">${esc(r.answer)}</textarea>`,()=>change('edit',{id,done:true,answer:$('reply').value},closeDialog))}
 function share(){
  let url=state.url,local=url.includes('127.0.0.1')||url.includes('localhost')
- modal('Share event',`${local?'<p class="answer">Preview on this computer only. Start LAN mode for phones on the same network.</p>':state.qr?'<img src="/qr" alt="Scan to join">':''}<label>Attendee link<input id="link" readonly value="${esc(url)}"></label><div class="row"><button type="button" onclick="copyText('link',this)">Copy link</button><a class="btn" target="_blank" rel="noopener" href="${esc(url)}">Open audience view ↗</a></div><label>Embed in your website<textarea id="snippet" readonly rows="4">${esc('<iframe title="Live Q&A" src="'+url+'embed" width="100%" height="720" style="border:0"></iframe>')}</textarea></label><button type="button" onclick="copyText('snippet',this)">Copy embed code</button>`)
+ modal('Share event',`${local?'<p class="answer">Preview on this computer only. Start LAN mode for phones on the same network.</p>':state.qr?`<img src="${eventPrefix}/qr" alt="Scan to join">`:''}<label>Attendee link<input id="link" readonly value="${esc(url)}"></label><div class="row"><button type="button" onclick="copyText('link',this)">Copy link</button><a class="btn" target="_blank" rel="noopener" href="${esc(url)}">Open audience view ↗</a></div><label>Embed in your website<textarea id="snippet" readonly rows="4">${esc('<iframe title="Live Q&A" src="'+url+'embed" width="100%" height="720" style="border:0"></iframe>')}</textarea></label><button type="button" onclick="copyText('snippet',this)">Copy embed code</button>`)
 }
 async function copyText(id,b){$(id).select();try{await navigator.clipboard.writeText($(id).value);b.textContent='Copied ✓'}catch{b.textContent='Press Ctrl+C to copy'}}
 for(let id of ['search','sort','cat'])$(id).oninput=render

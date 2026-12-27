@@ -4,6 +4,7 @@ Relay lets in-person and remote attendees submit questions and vote in the same 
 
 **Hosted Phase 1** runs FastAPI, PostgreSQL with pgvector, staff OpenID Connect sign-in, live updates and a separate AI worker. The local SQLite preview remains available for offline use.
 
+- [Meeting integrations](docs/Meeting-Integrations.md)
 - [Hosted setup, configuration and operations](docs/Operations.md)
 - [Phase 1 scope and acceptance criteria](docs/Project-Scope.md)
 - [Architecture and AI integration](docs/Relay-Architecture.html) — open the downloaded HTML file in a browser.
