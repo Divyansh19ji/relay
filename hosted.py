@@ -28,7 +28,8 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import server
-from storage import Postgres, notify, write_lock
+import meetings
+from storage import Postgres, notify, write_lock, event_schema, select_schema, create_event
 
 log = logging.getLogger(__name__)
 COOKIE = "__Host-relay"
@@ -96,7 +97,7 @@ def create_app():
 
     def serial():
         with pool.connection() as conn:
-            return conn.execute("SELECT serial_no FROM runtime").fetchone()[0]
+            return conn.execute("SELECT serial_no FROM public.runtime").fetchone()[0]
 
     async def watch(app):
         while True:
@@ -136,7 +137,7 @@ def create_app():
     @app.middleware("http")
     async def protect(request, call_next):
         path = request.url.path
-        if request.method == "POST" and (
+        if request.method == "POST" and path!="/integrations/zoom" and (
             request.headers.get("origin") != site
             or request.headers.get("x-relay") != "1"
         ):
@@ -146,7 +147,7 @@ def create_app():
         except (psycopg.Error, PoolTimeout):
             log.warning("Database request failed")
             return error("Service unavailable", 503)
-        ancestors = ("'self' " + frames).rstrip() if path == "/embed" else "'none'"
+        ancestors = ("'self' " + frames).rstrip() if path.endswith("/embed") else "'none'"
         res.headers.update(
             {
                 "Cache-Control": "no-store",
@@ -164,7 +165,7 @@ def create_app():
         if not token:
             return None, None
         row = conn.execute(
-            """SELECT subject FROM staff_sessions WHERE digest=%s
+            """SELECT subject FROM public.staff_sessions WHERE digest=%s
                        AND issuer=%s AND expires>now()""",
             (digest(token), issuer),
         ).fetchone()
@@ -175,9 +176,9 @@ def create_app():
     def issue(subject, old):
         token = secrets.token_urlsafe(32)
         with pool.connection() as conn, conn.transaction():
-            conn.execute("DELETE FROM staff_sessions WHERE digest=%s", (digest(old),))
+            conn.execute("DELETE FROM public.staff_sessions WHERE digest=%s", (digest(old),))
             conn.execute(
-                """INSERT INTO staff_sessions VALUES(%s,%s,%s,now()+interval '8 hours')""",
+                """INSERT INTO public.staff_sessions VALUES(%s,%s,%s,now()+interval '8 hours')""",
                 (digest(token), issuer, subject),
             )
         return token
@@ -218,7 +219,7 @@ def create_app():
     def logout(request: Request):
         with pool.connection() as conn:
             conn.execute(
-                "DELETE FROM staff_sessions WHERE digest=%s",
+                "DELETE FROM public.staff_sessions WHERE digest=%s",
                 (digest(request.cookies.get(COOKIE, "")),),
             )
         res = JSONResponse({"ok": True})
@@ -231,21 +232,84 @@ def create_app():
         .replace("<html ", '<html data-hosted="yes" ')
     )
 
+    @app.get("/dashboard")
+    def dashboard(request: Request):
+        with pool.connection() as conn:
+            if not staff(conn,request.cookies.get(COOKIE))[1]:
+                return RedirectResponse("/login",303)
+        return HTMLResponse((server.ROOT/"dashboard.html").read_text(encoding="utf-8"))
+
+    @app.post("/directory")
+    def directory(request: Request, data: dict):
+        with pool.connection() as conn,conn.transaction():
+            _,role=staff(conn,request.cookies.get(COOKIE))
+            if not role:
+                return error("Sign in again",401)
+            if data.get("op")=="create":
+                if role!="organizer":
+                    return error("Organizer required",403)
+                try:
+                    create_event(conn,server.field(data,"slug",40),server.field(data,"title",80))
+                except ValueError as exc:
+                    return error(str(exc),400)
+            items=[]
+            for slug,schema in conn.execute("SELECT slug,schema_name FROM public.event_directory ORDER BY slug").fetchall():
+                select_schema(conn,schema)
+                title,paused=conn.execute("SELECT title,paused FROM settings").fetchone()
+                count=conn.execute("SELECT count(*) FROM questions WHERE hidden=0").fetchone()[0]
+                items.append(dict(slug=slug,title=title,paused=bool(paused),questions=count))
+            return dict(events=items,role=role)
+
+    @app.get("/e/{slug}/")
+    @app.get("/e/{slug}/embed")
+    @app.get("/e/{slug}/host")
     @app.get("/")
     @app.get("/embed")
     @app.get("/host")
     def page(request: Request):
-        if request.url.path == "/host":
+        if request.url.path.endswith("/host"):
             with pool.connection() as conn:
                 if not staff(conn, request.cookies.get(COOKIE))[1]:
                     return RedirectResponse("/login", 303)
+        slug=request.path_params.get("slug")
+        if slug:
+            with pool.connection() as conn:
+                try: event_schema(conn,slug)
+                except ValueError: return error("Unknown event",404)
         return HTMLResponse(html)
 
+    @app.get("/e/{slug}/qr")
     @app.get("/qr")
-    def qr():
+    def qr(request: Request):
         data = io.BytesIO()
-        segno.make(site + "/", micro=False).save(data, kind="svg", scale=6)
+        segno.make(site + ("/e/"+request.path_params["slug"]+"/" if "slug" in request.path_params else "/"), micro=False).save(data, kind="svg", scale=6)
         return Response(data.getvalue(), media_type="image/svg+xml")
+
+    @app.post("/integrations/zoom")
+    async def zoom(request: Request):
+        raw=bytearray()
+        async for chunk in request.stream():
+            if len(raw)+len(chunk)>65536:
+                return error("Too large",413)
+            raw.extend(chunk)
+        raw=bytes(raw)
+        secret=os.getenv("ZOOM_WEBHOOK_SECRET","")
+        if not meetings.verify_zoom(secret,raw,request.headers.get("x-zm-request-timestamp",""),request.headers.get("x-zm-signature","")):
+            return error("Invalid signature",401)
+        try:
+            data=json.loads(raw)
+            if data.get("event")=="endpoint.url_validation":
+                token=data["payload"]["plainToken"]
+                return dict(plainToken=token,encryptedToken=meetings.signature(secret,token.encode()))
+            message=meetings.zoom_message(data,json.loads(os.getenv("ZOOM_MEETING_MAP","{}")))
+            if message:
+                def submit():
+                    with pool.connection() as conn:
+                        meetings.ingest(conn,"zoom",*message,ai=os.getenv("MEETING_AI")=="1")
+                await run_in_threadpool(submit)
+            return {"ok":True}
+        except (ValueError,TypeError,KeyError):
+            return error("Invalid notification",400)
 
     @app.get("/healthz")
     def live():
@@ -276,7 +340,7 @@ def create_app():
             headers={"X-Accel-Buffering": "no"},
         )
 
-    def execute(data, private, token, address):
+    def execute(data, private, token, address, slug):
         op = data.get("op")
         if not isinstance(op, str):
             return error("Invalid operation", 400)
@@ -297,6 +361,7 @@ def create_app():
             )
             if op not in allowed:
                 return error("Operation unavailable for this role", 403)
+            select_schema(conn,event_schema(conn,slug))
             if op != "read":
                 write_lock(conn)
                 key = digest(secret + address)
@@ -319,7 +384,7 @@ def create_app():
                     (visitor, request_id),
                 ).rowcount:
                     return {"ok": True}
-            result = server.dispatch(Postgres(conn), data, private, enabled, site + "/")
+            result = server.dispatch(Postgres(conn), data, private, enabled, site + ("/e/"+slug+"/" if slug!="default" else "/"))
             if private and op == "read":
                 result.update(
                     role=role,
@@ -342,6 +407,8 @@ def create_app():
                 notify(conn)
             return result
 
+    @app.post("/e/{slug}/api")
+    @app.post("/e/{slug}/staff/api")
     @app.post("/api")
     @app.post("/staff/api")
     async def api(request: Request):
@@ -359,9 +426,10 @@ def create_app():
             return await run_in_threadpool(
                 execute,
                 data,
-                request.url.path == "/staff/api",
+                request.url.path.endswith("/staff/api"),
                 request.cookies.get(COOKIE),
                 request.client.host if request.client else "unknown",
+                request.path_params.get("slug","default"),
             )
         except (
             ValueError,

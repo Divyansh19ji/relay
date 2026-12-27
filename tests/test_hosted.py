@@ -194,3 +194,18 @@ class HostedTest(unittest.TestCase):
         self.assertEqual(
             self.conn.execute("SELECT count(*) FROM questions").fetchone()[0], 0
         )
+
+    def test_event_directory_isolation(self):
+        self.login("alice")
+        r=self.client.post("/directory",headers=HEADERS,json={"op":"create","slug":"second","title":"Second conference"})
+        self.assertEqual(r.status_code,200,r.text)
+        self.assertEqual(len(r.json()["events"]),2)
+        r=self.client.post("/e/second/api",headers=HEADERS,json={"op":"ask","visitor":"test","body":"Second question","mode":"Virtual","aiNotice":True})
+        self.assertEqual(r.status_code,200,r.text)
+        self.assertFalse(self.post("read")["rows"])
+        data=self.client.post("/e/second/staff/api",headers=HEADERS,json={"op":"read","visitor":"test"}).json()
+        self.assertEqual(data["rows"][0]["body"],"Second question")
+        self.assertEqual(self.client.get("/e/second/embed").status_code,200)
+        import meetings
+        self.assertTrue(meetings.ingest(self.conn,"zoom","second","message-1","!relay Where is lunch?"))
+        self.assertFalse(meetings.ingest(self.conn,"zoom","second","message-1","!relay Where is lunch?"))

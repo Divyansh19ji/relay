@@ -6,8 +6,10 @@ import time
 from datetime import UTC, datetime
 
 import psycopg
+from psycopg import sql
 
 import intelligence
+import meetings
 from server import CATS
 from storage import Postgres, notify, write_lock
 
@@ -57,14 +59,25 @@ def run():
             provider = Provider(reserve=lambda: reserve(conn, limit))
         db = Postgres(conn)
         next_tick = 0
-        expired = False
         while True:
-            if time.monotonic() >= next_tick:
-                expired = maintain(conn, enabled, cutoff)
-                next_tick = time.monotonic() + 30
-            if not expired and provider and intelligence.step(db, provider, CATS):
-                notify(conn)
-            else:
+            schemas=[r[0] for r in conn.execute("SELECT schema_name FROM public.event_directory ORDER BY slug")]
+            maintenance=time.monotonic()>=next_tick
+            worked=False
+            for schema in schemas:
+                conn.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
+                if maintenance:
+                    maintain(conn,enabled,cutoff if schema=="public" else None)
+                expired=conn.execute("SELECT expired FROM runtime").fetchone()[0]
+                if not expired and provider and intelligence.step(db,provider,CATS):
+                    notify(conn)
+                    worked=True
+            if maintenance:
+                try:
+                    meetings.poll_teams(conn)
+                except Exception as exc:
+                    logging.warning("Teams polling failed (%s)",type(exc).__name__)
+                next_tick=time.monotonic()+30
+            if not worked:
                 time.sleep(1)
 
 

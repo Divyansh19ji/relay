@@ -11,3 +11,5 @@
 !worker.py
 !migrations
 !migrations/*.sql
+!dashboard.html
+!meetings.py
