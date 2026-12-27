@@ -8,6 +8,11 @@ header{background:white;border-bottom:1px solid var(--line)}nav,main{max-width:1
 article{display:flex;gap:16px;align-items:start;padding:20px}.content{min-width:0;flex:1;overflow-wrap:anywhere}.question{font-size:17px;font-weight:600;line-height:1.45;margin:10px 0;white-space:pre-wrap}.vote{min-width:49px;padding:5px 8px;display:grid;justify-items:center;gap:2px;color:var(--blue);font-size:16px}.vote.on,.tag{background:#eeebff;color:#5043bc}.tag,select.tag{font-size:12px;padding:4px 8px;border-radius:7px;font-weight:600;border:0}.answer{white-space:pre-wrap;padding:12px 14px;margin-top:14px;border-radius:9px;background:#edf9f5;color:#195943}.actions{margin-top:14px;gap:8px}.actions button{font-size:13px;padding:6px 10px}.bar{height:7px;background:#eff0f6;border-radius:5px;margin:6px 0 12px}.bar div{background:#7465ec;border-radius:5px;height:100%}.breakdown{width:100%;padding:0;border:none;font-weight:500;text-align:left}.breakdown:hover{background:white;color:var(--blue)}.chips{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0}.chips button{font-size:13px;padding:5px 9px;overflow-wrap:anywhere}.chips b{color:var(--blue);margin-left:5px}aside h2{margin-bottom:16px}hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 .empty{text-align:center;padding:44px 16px}.empty svg{margin:0 auto 16px}.empty p{margin:7px 0 18px}.attendee main{max-width:810px}.attendee .grid{display:block}.attendee .hero{padding:24px 0 18px}textarea{resize:vertical;width:100%;display:block}#ask textarea{border:0;padding:10px 0;font-size:17px;min-height:92px}#ask input{flex:1;min-width:125px;width:140px}dialog{width:min(94vw,480px);color:inherit;padding:26px}dialog::backdrop{background:#14182d69}dialog input,dialog textarea{width:100%;margin:8px 0 14px}dialog img{display:block;margin:auto;width:190px}dialog label{display:block;margin-top:14px}#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#181d36;color:white;padding:12px 19px;border-radius:12px;z-index:9;width:max-content;max-width:90%}#error{background:#fff1db;color:#814418;padding:10px;text-align:center}[hidden]{display:none!important}.embed header,.embed .hero h1{display:none}.embed .hero{padding:10px 0}
 @media(max-width:850px){.grid{display:flex;flex-direction:column}.grid>*{width:100%}.stats{grid-template-columns:1fr 1fr;gap:8px}.stats .panel{margin:0;padding:12px}.hero{padding:20px 0}.hero .push{margin:0}.panel,article{padding:15px}article{gap:10px}.tabs{gap:14px}.tools input{flex-basis:100%}.tools select{flex:1}.row{gap:8px}#ask button{width:100%}.question{font-size:16px}.vote{min-width:40px}.number{font-size:25px}}
+.intelligence{overflow-wrap:anywhere;border-top:4px solid var(--blue)}
+.intelligence h2{margin:0;font-size:17px}.intelligence .number{margin-top:12px}
+.compare,.finding{padding:10px;margin:10px 0;background:#f4f5fb;border-radius:10px;font-size:14px}
+.finding p{margin-top:5px}.finding .chips{margin-bottom:0}
+article:focus{outline:3px solid var(--blue)}.origin{margin-top:9px;display:flex;align-items:center;gap:7px;flex-wrap:wrap}.origin button{padding:3px 8px;font-size:12px}
 </style>
 <body>
 <header><nav><b class="logo"><svg width="34" height="34" viewBox="0 0 36 36"><rect width="36" height="36" fill="#5146d8" rx="11"/><path d="M9 11h18v12H17l-5 5v-5H9z" fill="white"/><path stroke="#5146d8" stroke-width="2" d="M13 16h10m-10 3h6"/></svg>Relay</b><small class="push" id="role"></small></nav></header>
@@ -16,7 +21,7 @@ article{display:flex;gap:16px;align-items:start;padding:20px}.content{min-width:
 <div class="row hero"><h1 id="title">Conference Q&A</h1><span class="live" id="live">Connecting…</span><div class="row push" id="controls" hidden><button onclick="settings()">Event settings</button><button class="primary" onclick="share()">Share event ↗</button></div></div>
 <div class="stats" id="stats" hidden></div>
 <div class="grid"><section>
-<form class="panel" id="ask" hidden><h2>Ask a question</h2><textarea aria-label="Your question" maxlength="500" required placeholder="What would you like to ask the speakers?"></textarea><div class="row"><input aria-label="Name" placeholder="Name (optional)" maxlength="45"><select aria-label="Attendance" required><option value="">Joining…</option><option>In person</option><option>Virtual</option></select><button class="primary">Post question ↑</button></div><small style="display:block;margin-top:12px">Everyone can see your question and name. Leave the name blank to post anonymously.</small></form>
+<form class="panel" id="ask" hidden><h2>Ask a question</h2><textarea aria-label="Your question" maxlength="500" required placeholder="What would you like to ask the speakers?"></textarea><div class="row"><input aria-label="Name" placeholder="Name (optional)" maxlength="45"><select aria-label="Attendance" required><option value="">Joining…</option><option>In person</option><option>Virtual</option></select><button class="primary">Post question ↑</button></div><small style="display:block;margin-top:12px">Everyone can see your question and name. Leave the name blank to post anonymously. <span id="noticeAI"></span></small></form>
 <div class="tabs" id="tabs"></div>
 <div class="tools"><input type="search" id="search" placeholder="Search questions" aria-label="Search questions"><select id="cat" aria-label="Category"></select><select id="sort" aria-label="Sort"><option>Most votes</option><option>Newest</option><option>Oldest</option><option>Category</option></select></div>
 <div id="feed"></div></section>
@@ -43,6 +48,7 @@ async function refresh(){
  state=s;$('title').textContent=s.title;document.title=s.title+' · Relay'
  $('live').textContent=s.paused?'Ⅱ Paused':'● Live';$('live').className='live'+(s.paused?' off':'')
  $('controls').hidden=$('stats').hidden=$('insights').hidden=!host
+ $('noticeAI').textContent=s.ai?'Your question text will be sent to OpenAI for categorization, duplicate review and summaries. Avoid personal details.':''
  $('ask').hidden=host||s.paused
  if(!last)$('cat').innerHTML='<option value="">All categories</option>'+s.cats.map(c=>'<option>'+c+'</option>').join('')
  render();last=signature
@@ -53,7 +59,7 @@ async function change(op,data,ok){
 }
 $('ask').onsubmit=async e=>{
  e.preventDefault();let [body,name,mode,btn]=e.target.elements;btn.disabled=true
- await change('ask',{body:body.value,name:name.value,mode:mode.value},()=>{body.value='';clearFilters();$('sort').value='Newest';notice('Question posted')});btn.disabled=false
+ await change('ask',{aiNotice:state.ai,body:body.value,name:name.value,mode:mode.value},()=>{body.value='';clearFilters();$('sort').value='Newest';notice('Question posted')});btn.disabled=false
 }
 function clearFilters(){tab='All';$('search').value=$('cat').value='';render()}
 function filter(c,t=''){$('cat').value=c;$('search').value=t;tab='All';render();$('tabs').scrollIntoView({behavior:'smooth'})}
@@ -70,7 +76,8 @@ function render(){
 }
 function card(r){
  let id=r.id
- return `<article><button class="vote ${r.voted?'on':''}" aria-label="Upvote, ${r.votes} votes" aria-pressed="${!!r.voted}" ${state.paused||r.hidden?'disabled':''} onclick="change('vote',{id:${id},on:${!r.voted}})"><svg width="18" height="14"><path d="M3 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>${r.votes}</button><div class="content"><div class="row">${host?`<select aria-label="Change category" class="tag" onchange="change('edit',{id:${id},cat:this.value})">${state.cats.map(c=>'<option '+(c===r.cat?'selected':'')+'>'+c+'</option>').join('')}</select>`:'<span class="tag">'+r.cat+'</span>'}${r.done?'<span class="live">✓ Answered</span>':''}</div>
+ return `<article id="q${id}" tabindex="-1"><button class="vote ${r.voted?'on':''}" aria-label="Upvote, ${r.votes} votes" aria-pressed="${!!r.voted}" ${state.paused||r.hidden?'disabled':''} onclick="change('vote',{id:${id},on:${!r.voted}})"><svg width="18" height="14"><path d="M3 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>${r.votes}</button><div class="content"><div class="row">${host?`<select aria-label="Change category" class="tag" onchange="change('edit',{id:${id},cat:this.value})">${state.cats.map(c=>'<option '+(c===r.cat?'selected':'')+'>'+c+'</option>').join('')}</select>`:'<span class="tag">'+r.cat+'</span>'}${r.done?'<span class="live">✓ Answered</span>':''}</div>
+ ${host?`<small class="origin">#${id} · ${esc(r.source)}${r.processing&&state.ai?' · Processing':''}${r.cluster?` · Group ${r.cluster} <button onclick="change('review',{id:${id},action:'split'})">Split out</button>`:''}</small>`:''}
  <p class="question">${esc(r.body)}</p><small>${esc(r.name)} · ${r.mode} · ${new Date(r.created*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</small>
  ${r.answer?'<div class="answer"><b>Organizer</b><br>'+esc(r.answer)+'</div>':''}
  ${host?`<div class="actions"><button onclick="answer(${id})">${r.done?'Edit answer':'Answer'}</button><button onclick="change('edit',{id:${id},done:${!r.done}})">${r.done?'Reopen':'Mark answered'}</button><button class="push" onclick="change('edit',{id:${id},hidden:${!r.hidden}})">${r.hidden?'Restore':'Hide'}</button></div>`:''}</div></article>`
@@ -78,9 +85,58 @@ function card(r){
 function analysis(a,o){
  let n=a.length,v=a.filter(r=>r.mode==='Virtual').length,counts=state.cats.map(c=>[c,a.filter(r=>r.cat===c).length]).sort((x,y)=>y[1]-x[1])
  $('stats').innerHTML=[['Questions',n],['Unanswered',o.length],['Answered',n-o.length],['Total votes',a.reduce((s,r)=>s+r.votes,0)]].map(([l,x])=>`<div class="panel"><small>${l}</small><div class="number">${x}</div></div>`).join('')
- $('insights').innerHTML=`<div class="panel"><h2>Questions by category</h2>${counts.map(([c,x])=>`<button class="breakdown" onclick="filter('${c}')"><span class="row">${c}<b class="push">${x}</b></span><div class="bar"><div style="width:${100*x/(n||1)}%"></div></div></button>`).join('')}<hr><h3>Where questions came from</h3><div class="bar" style="background:${n?'#36b899':'#eff0f6'}"><div style="width:${100*(n-v)/(n||1)}%"></div></div><div class="row"><small>In person · ${n-v}</small><small class="push">Virtual · ${v}</small></div></div>
+ $('insights').innerHTML=intelligencePanel(a)+`<div class="panel"><h2>Questions by category</h2>${counts.map(([c,x])=>`<button class="breakdown" onclick="filter('${c}')"><span class="row">${c}<b class="push">${x}</b></span><div class="bar"><div style="width:${100*x/(n||1)}%"></div></div></button>`).join('')}<hr><h3>Where questions came from</h3><div class="bar" style="background:${n?'#36b899':'#eff0f6'}"><div style="width:${100*(n-v)/(n||1)}%"></div></div><div class="row"><small>In person · ${n-v}</small><small class="push">Virtual · ${v}</small></div></div>
  <div class="panel"><h2>Recurring terms</h2><small>Number of visible questions mentioning each word.</small><div class="chips">${state.topics.map(([w,x])=>`<button onclick="filter('','${esc(w)}')">${esc(w)}<b>${x}</b></button>`).join('')||'<small>Waiting for repeated words…</small>'}</div></div>`
 }
+function intelligencePanel(rows){
+ const distinct=new Set(rows.map(r=>r.cluster||r.id)).size
+ const byId=new Map(rows.map(r=>[r.id,r]))
+ const pending=state.pairs.length
+ const pair=state.pairs[0]
+ const findings=state.findings.map(f=>`<div class="finding"><h3>${esc(f.theme)}</h3><p>${esc(f.summary)}</p><div class="chips">${f.sources.map(id=>`<button onclick="locate(${id})">#${id}</button>`).join('')}</div></div>`).join('')
+ const eligible=rows.filter(r=>r.eligible).length
+ return `<div class="panel intelligence"><div class="row"><h2>Event insights</h2><span class="live push ${state.ai?'':'off'}">${state.ai?'AI enabled':'Local mode'}</span></div>
+ <div class="number">${distinct}</div><small>Distinct requests from ${rows.length} submissions</small>
+ <hr><h3>Duplicate review · ${pending}</h3>
+ ${pair?`<small>${esc(pair.reason)}</small>${[pair.a,pair.b].map(id=>{
+ const r=byId.get(id);return `<p class="compare"><b>#${id}</b> ${esc(r.body)} ${r.cluster?' · Group '+r.cluster:''}</p>`
+ }).join('')}<small>Grouping keeps every question and vote. Existing groups will be combined.</small>
+ <div class="actions">${['confirm','reject'].map((action,i)=>`<button class="${i?'':'primary'}" onclick="change('review',{action:'${action}',id:${pair.a},other:${pair.b}})">${i?'Keep separate':'Group requests'}</button>`).join('')}</div>`:'<small>No suggestions awaiting review.</small>'}
+ <hr><h3>AI analysis</h3>
+ ${state.ai?`<small>${eligible} eligible · ${state.queued} tasks queued · ${state.failed} failed</small>
+ ${state.failed?'<p>Check the provider configuration. Local sorting is available.</p><button onclick="retryAI()">Retry failed tasks</button>':''}
+ ${findings?'<small style="display:block">Generated '+new Date(state.updated*1000).toLocaleTimeString()+' · Verify against sources</small>'+findings:'<p class="muted">Themes will appear here after processing.</p>'}
+ ${eligible?'<button onclick="refreshAI()">Update summary</button>':''}`:'<p class="muted">Using keywords and exact matches. Enable AI on the server for semantic matches and summaries.</p>'}
+ <hr><h3>Download</h3><div class="actions"><button onclick="csv(false)">All visible CSV</button><button onclick="csv(true)">Unanswered CSV</button>${state.ai&&findings?'<button onclick="summaryFile()">Summary</button>':''}</div></div>`
+}
+function retryAI(){change('retry',{})}
+function refreshAI(){change('summary',{})}
+function locate(id){
+ clearFilters()
+ const card=$('q'+id)
+ if(card){card.scrollIntoView({block:'center'});card.focus({preventScroll:true})}
+}
+function download(name,body,type){
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([body],{type}));a.download=name;a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+function csv(openOnly){
+ const rows=state.rows.filter(r=>!r.hidden&&(!openOnly||!r.done))
+ function cell(value){
+   let s=String(value??'')
+   if(/^\s*[=+@-]/.test(s))s="'"+s
+   return '"'+s.replaceAll('"','""')+'"'
+ }
+ const lines=rows.map(r=>[r.id,new Date(r.created*1000).toISOString(),r.mode,r.body,r.cat,r.cluster,r.votes,r.done?'Answered':'Open',r.answer].map(cell).join(','))
+ download(openOnly?'relay-open.csv':'relay.csv','\uFEFFID,UTC,Mode,Question,Category,Group,Votes,Status,Answer\r\n'+lines.join('\r\n'),'text/csv;charset=utf-8')
+}
+function summaryFile(){
+ const text=state.findings.map(f=>f.theme+'\n'+f.summary+'\nSources: '+f.sources.map(x=>'#'+x).join(', ')).join('\n\n')
+ download('relay-summary.txt',state.title+'\nAI draft · verify against original questions\n\n'+text,'text/plain;charset=utf-8')
+}
+
+
 function modal(title,html,save){
  let d=$('dialog');d.innerHTML=`<form><div class="row"><h2>${title}</h2><button class="push" type="button" aria-label="Close" onclick="this.closest('dialog').close()">×</button></div>${html}<div id="problem" role="alert"></div>${save?'<button class="primary">Save changes</button>':''}</form>`
  d.firstChild.onsubmit=e=>{e.preventDefault();if(save)save()};d.showModal()

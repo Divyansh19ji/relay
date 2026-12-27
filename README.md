@@ -2,7 +2,7 @@
 
 Relay lets in-person and remote attendees submit questions and vote in the same feed. Organizers can review categories, moderate submissions and publish answers.
 
-**Prototype status** — The current app uses Python, SQLite, keyword matching and polling. AI categorization, semantic duplicate detection and evidence-linked summaries are planned for Phase 1.
+**Phase 1 pilot** — The Python and SQLite app now includes optional OpenAI processing, duplicate review, linked theme summaries and CSV exports. The architecture document describes the longer-term deployment target.
 
 - [Phase 1 scope and acceptance criteria](docs/Project-Scope.md)
 - [Architecture and AI integration](docs/Relay-Architecture.html) — open the downloaded HTML file in a browser.
@@ -39,6 +39,25 @@ Local addresses are unreachable from the wider internet. For a small hosted pilo
 
 Before a public rollout, add access controls and rate limiting at the proxy, review privacy and retention, and load-test with the expected crowd. The prototype uses Python's built-in HTTP server and polls the full feed. It is designed for small trials. Behind a proxy, the basic 120 writes per minute limit may apply across all visitors together. Anyone with the audience link can read and post immediately. Moderation happens after posting. Names are optional and unverified. Voting uses a browser identifier and cannot prevent determined repeat voting.
 
-## How analysis works
+## Turn on AI for a test event
 
-English keywords in server.py assign the category with the most distinct matching words. Ties follow rule order and unmatched questions go to General. Counts reflect visible questions, not unique attendees. Recurring terms show up to eight words found in two or more visible questions after common words are removed. Selecting a term searches for that text. The app does not merge synonyms or send questions to an external AI service.
+Local mode is the default. It uses English keywords, repeated terms and exact matches. In AI mode, submitted question text goes to OpenAI and can incur API costs. Use a project with appropriate access and monitor usage. Configure OPENAI_API_KEY in a server-side secret manager or environment, never in HTML or a committed file. Then launch from PowerShell in the same environment.
+
+```powershell
+$env:RELAY_AI = "1"
+python server.py --open
+```
+
+The dashboard shows **AI enabled** when the provider is configured. A missing key leaves the app in local mode. Before a real event, submit synthetic questions and verify results. Stop and restart with RELAY_AI set to 0 to disable processing. Pending work from eligible submissions resumes when re-enabled.
+
+- Only submissions made with the AI notice active are eligible. Existing and local-only questions stay local. Display names and visitor IDs are excluded from API payloads. Basic email and number masking cannot catch all personal details. The notice is informational. Determine any consent requirements before use.
+- Each submission gets an immediate local category. The worker requests classification from GPT-5.4 nano. Uncertain results use General. Manual category changes take precedence.
+- The worker compares text-embedding-3-small vectors in SQLite and asks GPT-5.4 mini to check the five closest candidates. Confirm or reject suggested pairs, or split a question out. Hiding a grouped question removes it from its group. Answer each submission individually.
+- Summaries use GPT-5.4 mini on batches of up to 60 eligible questions. Inspect cited IDs before sharing. Findings from different batches may overlap. New submissions trigger a refresh, normally at most once per minute. Moderation invalidates old summaries. Resume failed work with Retry failed tasks after addressing the provider error.
+- Use All visible CSV or Unanswered CSV to export the dashboard snapshot. The summary download contains the AI draft and evidence IDs.
+
+## Pilot boundaries
+
+Run one server process per database. The durable SQLite queue has a single background thread and three attempts per job. This first increment retains polling and SQLite. PostgreSQL, SSE, staff sign-in, budget enforcement, automatic retention cleanup, representative model evaluation and production load testing remain outstanding. Do not expose this development server directly to the public internet.
+
+The OpenAI SDK uses [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) and [embeddings](https://developers.openai.com/api/docs/guides/embeddings). Responses requests set store to false. Review [provider data controls](https://developers.openai.com/api/docs/guides/your-data) before collecting questions.
