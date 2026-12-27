@@ -13,3 +13,4 @@
 !migrations/*.sql
 !dashboard.html
 !meetings.py
+!demo-start.sh

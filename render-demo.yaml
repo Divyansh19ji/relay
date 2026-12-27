@@ -1,0 +1,28 @@
+# Free demonstration only. Database expires after 30 days.
+databases:
+  - name: relay-demo-pg
+    databaseName: relay
+    user: relay
+    postgresMajorVersion: "17"
+    plan: free
+    region: oregon
+    ipAllowList: []
+services:
+  - type: web
+    runtime: docker
+    name: relay-demo
+    region: oregon
+    plan: free
+    autoDeployTrigger: "off"
+    dockerCommand: sh demo-start.sh
+    healthCheckPath: /readyz
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase: {name: relay-demo-pg, property: connectionString}
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DEMO_ACCESS_KEY
+        generateValue: true
+      - {key: RELAY_DEMO, value: "1"}
+      - {key: RELAY_AI, value: "0"}
+      - {key: AI_CALL_LIMIT, value: "100"}

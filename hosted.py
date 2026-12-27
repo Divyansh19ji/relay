@@ -60,13 +60,17 @@ def error(message, status):
 
 
 def create_app():
-    site = origin(os.environ["RELAY_URL"].rstrip("/"))
+    site = origin((os.getenv("RELAY_URL") or os.environ["RENDER_EXTERNAL_URL"]).rstrip("/"))
+    demo = os.getenv("RELAY_DEMO") == "1"
+    demo_key = os.getenv("DEMO_ACCESS_KEY", "")
     frames = " ".join(origin(x) for x in os.getenv("EMBED_ORIGINS", "").split())
-    issuer = os.environ["OIDC_ISSUER"]
+    issuer = "relay-demo" if demo else os.environ["OIDC_ISSUER"]
     secret = os.environ["SESSION_SECRET"]
-    roles = json.loads(os.environ["STAFF_ROLES"])
+    roles = {"demo-organizer": "organizer"} if demo else json.loads(os.environ["STAFF_ROLES"])
     enabled = os.getenv("RELAY_AI") == "1"
-    if (
+    if demo and (len(demo_key)<32 or len(secret)<32 or secrets.compare_digest(demo_key,secret)):
+        raise ValueError("Set separate strong demo and session secrets")
+    if not demo and (
         not os.environ["OIDC_CLIENT_ID"].strip()
         or not os.environ["OIDC_CLIENT_SECRET"].strip()
         or len(secret) < 32
@@ -87,7 +91,7 @@ def create_app():
         kwargs={"autocommit": True, "connect_timeout": 5, "prepare_threshold": None},
     )
     oauth = OAuth()
-    oidc = oauth.register(
+    oidc = None if demo else oauth.register(
         "staff",
         server_metadata_url=issuer.rstrip("/") + "/.well-known/openid-configuration",
         client_id=os.environ["OIDC_CLIENT_ID"],
@@ -186,10 +190,46 @@ def create_app():
     @app.get("/login")
     async def login(request: Request):
         request.session.clear()
+        if demo:
+            return HTMLResponse("""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Relay demo sign-in</title><style>body{font:16px system-ui;background:#f5f6fa;color:#20243b}main{max-width:420px;margin:12vh auto;background:white;padding:28px;border-radius:15px;border:1px solid #dde0ec}input,button{font:inherit;padding:12px;width:100%;box-sizing:border-box;margin:8px 0}button{background:#5146d8;color:white;border:0;border-radius:8px}</style><main><h1>Relay demo organizer</h1><form id="login"><label>Organizer access key<input id="key" type="password" required autocomplete="current-password"></label><button>Sign in</button></form><p id="msg" role="alert"></p><a href="/">Audience Q&A</a></main><script>
+document.querySelector('form').onsubmit=async e=>{e.preventDefault();let input=document.querySelector('#key');try{let r=await fetch('/demo/login',{method:'POST',headers:{'Content-Type':'application/json','X-Relay':'1'},body:JSON.stringify({key:input.value})});input.value='';if(r.ok)location.replace('/dashboard');else document.querySelector('#msg').textContent=(await r.json()).error}catch{document.querySelector('#msg').textContent='Try again.'}}
+</script></html>""")
         return await oidc.authorize_redirect(request, site + "/auth/callback")
+
+    @app.post("/demo/login")
+    async def demo_login(request: Request):
+        if not demo:
+            return error("Unavailable",404)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw)+len(chunk)>2048:
+                return error("Invalid request",400)
+            raw.extend(chunk)
+        try:
+            value=json.loads(raw)["key"]
+            if not isinstance(value,str): raise ValueError()
+        except (KeyError,ValueError,TypeError):
+            return error("Invalid request",400)
+        def attempt():
+            with pool.connection() as conn,conn.transaction():
+                key=digest(secret+"demo-login")
+                hits=conn.execute("""INSERT INTO public.buckets(client,minute) VALUES(%s,%s)
+                    ON CONFLICT(client,minute) DO UPDATE SET hits=buckets.hits+1 RETURNING hits""",
+                    (key,int(time.time()//60))).fetchone()[0]
+                if hits>10:
+                    return error("Too many attempts. Try again in a minute.",429)
+            if not secrets.compare_digest(value.encode(),demo_key.encode()):
+                return error("Incorrect access key",401)
+            token=issue("demo-organizer",request.cookies.get(COOKIE,""))
+            result=JSONResponse({"ok":True})
+            result.set_cookie(COOKIE,token,max_age=28800,secure=True,httponly=True,samesite="lax")
+            return result
+        return await run_in_threadpool(attempt)
 
     @app.get("/auth/callback")
     async def callback(request: Request):
+        if demo:
+            return error("Unavailable",404)
         try:
             token = await oidc.authorize_access_token(
                 request, claims_options={"iss": {"essential": True, "value": issuer}}

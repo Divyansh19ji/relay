@@ -209,3 +209,20 @@ class HostedTest(unittest.TestCase):
         import meetings
         self.assertTrue(meetings.ingest(self.conn,"zoom","second","message-1","!relay Where is lunch?"))
         self.assertFalse(meetings.ingest(self.conn,"zoom","second","message-1","!relay Where is lunch?"))
+
+    def test_free_demo_auth(self):
+        from fastapi.testclient import TestClient
+        from hosted import create_app
+        with patch.dict(os.environ,DATABASE_URL=DSN,RELAY_URL=SITE,RELAY_DEMO="1",
+                        SESSION_SECRET="s"*48,DEMO_ACCESS_KEY="k"*48,RELAY_AI="0"):
+            app=create_app()
+        with TestClient(app,base_url=SITE,follow_redirects=False) as demo:
+            self.assertEqual(demo.get("/host").status_code,303)
+            self.assertIn("Relay demo organizer",demo.get("/login").text)
+            self.assertEqual(demo.post("/demo/login",json={"key":"k"*48}).status_code,403)
+            self.assertEqual(demo.post("/demo/login",headers=HEADERS,json={"key":"wrong"}).status_code,401)
+            self.assertEqual(demo.post("/demo/login",headers=HEADERS,json={"key":"k"*48}).status_code,200)
+            self.assertEqual(demo.get("/dashboard").status_code,200)
+            self.assertEqual(demo.post("/logout",headers=HEADERS).status_code,200)
+            self.assertEqual(demo.get("/host").status_code,303)
+        self.assertEqual(self.client.post("/demo/login",headers=HEADERS,json={"key":"k"*48}).status_code,404)
