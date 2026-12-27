@@ -1,4 +1,5 @@
 """Relay - one conference per database. Python 3.10+."""
+import intelligence
 import collections, json, os, re, secrets, socket, sqlite3, sys, threading, time, webbrowser
 from contextlib import closing
 from pathlib import Path
@@ -9,6 +10,7 @@ try:
 except ImportError:
     segno = None
 
+AI = None
 ROOT = Path(__file__).resolve().parent
 DB = os.getenv('RELAY_DB', str(ROOT / 'conference.sqlite'))
 KEY = os.getenv('RELAY_KEY') or secrets.token_urlsafe(32)
@@ -38,6 +40,7 @@ def setup():
         CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY,title TEXT,paused INTEGER);
         INSERT OR IGNORE INTO settings VALUES(1,'Conference Q&A',0);
         """)
+        intelligence.setup(db)
 
 def field(data,key,n,required=True):
     v=data.get(key,'')
@@ -101,12 +104,15 @@ class Handler(BaseHTTPRequestHandler):
         if op!='read':
             throttle(self.client_address[0])
             db.execute('BEGIN IMMEDIATE')
+        else:
+            db.execute('BEGIN')
         settings=dict(db.execute('SELECT title,paused FROM settings').fetchone())
         if op=='read':
             rows=[dict(r) for r in db.execute("""SELECT questions.*,count(v.q) votes,coalesce(max(v.visitor=?),0) voted
                 FROM questions LEFT JOIN votes v ON v.q=id WHERE hidden=0 OR ? GROUP BY id ORDER BY id DESC""",(visitor,host))]
-            result=dict(**settings,rows=rows,cats=CATS,host=host)
+            result=dict(**settings,rows=rows,cats=CATS,host=host,ai=AI is not None)
             if host:
+                result.update(intelligence.dashboard(db,rows))
                 counts=collections.Counter()
                 for r in rows:
                     if not r['hidden']:
@@ -118,7 +124,10 @@ class Handler(BaseHTTPRequestHandler):
             body=field(d,'body',500)
             mode=field(d,'mode',12)
             if mode not in ('In person','Virtual'): raise ValueError('Select attendance type.')
-            db.execute('INSERT INTO questions(body,name,mode,cat,created) VALUES(?,?,?,?,?)',(body,field(d,'name',45,False) or 'Anonymous',mode,classify(body),int(time.time())))
+            if AI is not None and d.get('aiNotice') is not True:
+                raise ValueError('Refresh to review the AI processing notice.')
+            inserted=db.execute('INSERT INTO questions(body,name,mode,cat,created) VALUES(?,?,?,?,?)',(body,field(d,'name',45,False) or 'Anonymous',mode,classify(body),int(time.time())))
+            intelligence.enqueue(db,inserted.lastrowid,body,AI is not None)
         elif op=='vote':
             q=int(d.get('id'))
             if not db.execute('SELECT id FROM questions WHERE id=? AND hidden=0',(q,)).fetchone(): raise ValueError('Question unavailable.')
@@ -127,11 +136,34 @@ class Handler(BaseHTTPRequestHandler):
         elif not host: raise ValueError('Open the private organizer link from the server window.')
         elif op=='settings':
             db.execute('UPDATE settings SET title=?,paused=?',(field(d,'title',80),int(bool(d.get('paused')))))
+            if d.get('paused'):
+                intelligence.invalidate(db,immediate=True)
+        elif op=='review':
+            intelligence.review(db,d)
+        elif op=='retry' and AI is not None:
+            db.execute("UPDATE jobs SET tries=0,due=0 WHERE tries>=3")
+        elif op=='summary' and AI is not None:
+            intelligence.invalidate(db,immediate=True)
         elif op=='edit':
             q=int(d.get('id'))
-            if d.get('cat') in CATS: db.execute('UPDATE questions SET cat=? WHERE id=?',(d['cat'],q))
-            if 'hidden' in d: db.execute('UPDATE questions SET hidden=? WHERE id=?',(int(bool(d['hidden'])),q))
+            if d.get('cat') in CATS:
+                db.execute('UPDATE questions SET cat=? WHERE id=?',(d['cat'],q))
+                db.execute("UPDATE enrichment SET source='Moderator' WHERE q=?", (q,))
+                db.execute("DELETE FROM jobs WHERE q=? AND kind='category'",(q,))
+            if 'hidden' in d:
+                if d['hidden']:
+                    if db.execute('SELECT 1 FROM enrichment WHERE q=? AND cluster IS NOT NULL',(q,)).fetchone():
+                        intelligence.review(db,dict(action='split',id=q))
+                    db.execute("DELETE FROM jobs WHERE q=?", (q,))
+                else:
+                    eligible=db.execute("SELECT consent,source FROM enrichment WHERE q=?", (q,)).fetchone()
+                    if eligible and eligible[0]:
+                        for kind in (['match'] if eligible[1]=='Moderator' else ['match','category']):
+                            db.execute('INSERT OR IGNORE INTO jobs(q,kind,due) VALUES(?,?,0)', (q,kind))
+                db.execute('UPDATE enrichment SET revision=revision+1 WHERE q=?',(q,))
+                db.execute('UPDATE questions SET hidden=? WHERE id=?',(int(bool(d['hidden'])),q))
             if 'done' in d: db.execute('UPDATE questions SET done=?,answer=? WHERE id=?',(int(bool(d['done'])),field(d,'answer',1200,False),q))
+            intelligence.invalidate(db)
         else: raise ValueError('Unknown action')
         return {'ok':True}
 
@@ -145,6 +177,13 @@ if __name__=='__main__':
     PUBLIC=os.getenv('RELAY_URL',f'http://{ip}:{port}').rstrip('/')+'/'
     setup()
     server=ThreadingHTTPServer(('0.0.0.0' if lan else '127.0.0.1',port),Handler)
+    if os.getenv('RELAY_AI')=='1':
+        if os.getenv('OPENAI_API_KEY'):
+            from provider import Provider
+            AI=Provider()
+            threading.Thread(target=intelligence.run,args=(DB,AI,CATS),daemon=True).start()
+        else:
+            print('AI unavailable: OPENAI_API_KEY missing. Using local mode.')
     link=f'http://127.0.0.1:{port}/host#'+KEY
     print('Organizer (private):',link,'\nAttendees:',PUBLIC,'\nKeep this window open. Ctrl+C stops Relay.',flush=True)
     if '--open' in sys.argv: webbrowser.open(link)

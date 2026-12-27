@@ -2,3 +2,6 @@
 !index.html
 !server.py
 !Dockerfile
+!intelligence.py
+!provider.py
+!requirements.txt
