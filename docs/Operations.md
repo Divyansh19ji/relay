@@ -77,3 +77,9 @@ Before a live event, configure the identity and AI services, review the model ou
 The staff directory at /dashboard creates and lists event rooms. PostgreSQL schema isolation preserves the original default event and gives each room its own questions, votes, job queue, groups and analysis. Staff roles are deployment-wide and intended for a single organizing team. The worker cycles through rooms. PURGE_AT currently applies to the default room only. Configure a separate retention procedure for additional rooms before collecting attendee data.
 
 For Render, connect the repository and use render.yaml as a Blueprint. Add optional integration variables from .env.example to the web or worker service as described in the meeting integration guide. Configure a valid domain, approved OIDC app, staff role map and OpenAI key before enabling AI. Run python live_ai_check.py with the approved API key to verify a small synthetic sample. This uses five provider requests at most. Deployment and real provider evaluation require active accounts.
+
+## Free Render demonstration
+
+Create a separate Blueprint from render-demo.yaml. It provisions exactly one free web service and one free PostgreSQL 17 instance. The demo start script runs migrations before starting the web server and a colocated worker. The generated DEMO_ACCESS_KEY is stored in Render environment variables; use it at /login to open the organizer dashboard. The regular Google OIDC path remains available in the production configuration.
+
+AI is off until OPENAI_API_KEY is configured and RELAY_AI=1 is set. The free demo can sleep between requests; background work may be delayed. The database expires after 30 days. Use synthetic rehearsal questions and export before expiration. This is a demo environment.
