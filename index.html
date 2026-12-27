@@ -23,7 +23,7 @@ article:focus{outline:3px solid var(--blue)}.origin{margin-top:9px;display:flex;
 <div class="grid"><section>
 <form class="panel" id="ask" hidden><h2>Ask a question</h2><textarea aria-label="Your question" maxlength="500" required placeholder="What would you like to ask the speakers?"></textarea><div class="row"><input aria-label="Name" placeholder="Name (optional)" maxlength="45"><select aria-label="Attendance" required><option value="">Joining…</option><option>In person</option><option>Virtual</option></select><button class="primary">Post question ↑</button></div><small style="display:block;margin-top:12px">Everyone can see your question and name. Leave the name blank to post anonymously. <span id="noticeAI"></span></small></form>
 <div class="tabs" id="tabs"></div>
-<div class="tools"><input type="search" id="search" placeholder="Search questions" aria-label="Search questions"><select id="cat" aria-label="Category"></select><select id="sort" aria-label="Sort"><option>Most votes</option><option>Newest</option><option>Oldest</option><option>Category</option></select></div>
+<div class="tools"><input type="search" id="search" placeholder="Search questions" aria-label="Search questions"><select id="cat" aria-label="Category"></select><select id="sort" aria-label="Sort"><option>Most votes</option><option>Newest</option><option>Oldest</option><option>Category</option><option>Request frequency</option></select></div>
 <div id="feed"></div></section>
 <aside id="insights" hidden></aside></div>
 </main>
@@ -77,17 +77,19 @@ $('ask').onsubmit=async e=>{
  e.preventDefault();let [body,name,mode,btn]=e.target.elements;btn.disabled=true
  await change('ask',{requestId:crypto.randomUUID?.()||visitor+Date.now(),aiNotice:state.ai,body:body.value,name:name.value,mode:mode.value},()=>{body.value='';clearFilters();$('sort').value='Newest';notice('Question posted')});btn.disabled=false
 }
-function clearFilters(){tab='All';$('search').value=$('cat').value='';render()}
-function filter(c,t=''){$('cat').value=c;$('search').value=t;tab='All';render();$('tabs').scrollIntoView({behavior:'smooth'})}
+let themeIds=null
+function clearFilters(){themeIds=null;tab='All';$('search').value=$('cat').value='';render()}
+function filter(c,t=''){themeIds=null;$('cat').value=c;$('search').value=t;tab='All';render();$('tabs').scrollIntoView({behavior:'smooth'})}
 function render(){
  if(!state)return
  let all=state.rows.filter(r=>!r.hidden),open=all.filter(r=>!r.done),groups={All:all,Unanswered:open,Answered:all.filter(r=>r.done)}
  if(host)groups.Hidden=state.rows.filter(r=>r.hidden)
  $('tabs').innerHTML=Object.entries(groups).map(([t,a])=>`<button class="${tab===t?'active':''}" onclick="tab='${t}';render()">${t} · ${a.length}</button>`).join('')
  let q=$('search').value.trim().toLowerCase(),c=$('cat').value
- let rows=groups[tab].filter(r=>(!c||r.cat===c)&&[r.name,r.body,r.answer].some(x=>x.toLowerCase().includes(q)))
- rows.sort((a,b)=>[b.votes-a.votes,b.id-a.id,a.id-b.id,a.cat.localeCompare(b.cat)||b.votes-a.votes][$('sort').selectedIndex])
- $('feed').innerHTML=rows.map(card).join('')||`<div class="panel empty"><svg width="58" height="52" viewBox="0 0 58 52"><path fill="#dedaff" d="M18 15h39v29h-5v8l-10-8H18z"/><path fill="#6254e8" d="M1 1h43v31H19L9 41v-9H1z"/><path stroke="white" stroke-width="3" d="M11 13h23M11 20h15"/></svg><h2>${q||c||tab!=='All'?'No matching questions':'No questions yet'}</h2>${q||c||tab!=='All'?'<br><button onclick="clearFilters()">Show all questions</button>':host?'<p class="muted">Invite your audience with a link or QR code.</p><button onclick="share()">Share event ↗</button>':'<p class="muted">'+(state.paused?'Submissions are paused.':'Be the first to ask a question.')+'</p>'}</div>`
+ let frequency=new Map();for(const r of all){const k=r.cluster||r.id;frequency.set(k,(frequency.get(k)||0)+1)}
+ let rows=groups[tab].filter(r=>(!c||r.cat===c)&&(!themeIds||themeIds.has(r.id))&&[r.name,r.body,r.answer].some(x=>x.toLowerCase().includes(q)))
+ rows.sort((a,b)=>[b.votes-a.votes,b.id-a.id,a.id-b.id,a.cat.localeCompare(b.cat)||b.votes-a.votes,(frequency.get(b.cluster||b.id)||1)-(frequency.get(a.cluster||a.id)||1)||b.votes-a.votes][$('sort').selectedIndex])
+ $('feed').innerHTML=(themeIds?'<p><button onclick="clearFilters()">Clear theme filter</button></p>':'')+(rows.map(card).join('')||`<div class="panel empty"><svg width="58" height="52" viewBox="0 0 58 52"><path fill="#dedaff" d="M18 15h39v29h-5v8l-10-8H18z"/><path fill="#6254e8" d="M1 1h43v31H19L9 41v-9H1z"/><path stroke="white" stroke-width="3" d="M11 13h23M11 20h15"/></svg><h2>${q||c||themeIds||tab!=='All'?'No matching questions':'No questions yet'}</h2>${q||c||themeIds||tab!=='All'?'<br><button onclick="clearFilters()">Show all questions</button>':host?'<p class="muted">Invite your audience with a link or QR code.</p><button onclick="share()">Share event ↗</button>':'<p class="muted">'+(state.paused?'Submissions are paused.':'Be the first to ask a question.')+'</p>'}</div>`)
  if(host)analysis(all,open)
 }
 function card(r){
@@ -96,7 +98,7 @@ function card(r){
  ${host?`<small class="origin">#${id} · ${esc(r.source)}${r.processing&&state.ai?' · Processing':''}${r.cluster?` · Group ${r.cluster} <button onclick="change('review',{id:${id},action:'split'})">Split out</button>`:''}</small>`:''}
  <p class="question">${esc(r.body)}</p><small>${esc(r.name)} · ${r.mode} · ${new Date(r.created*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</small>
  ${r.answer?'<div class="answer"><b>Organizer</b><br>'+esc(r.answer)+'</div>':''}
- ${host?`<div class="actions"><button onclick="answer(${id})">${r.done?'Edit answer':'Answer'}</button><button onclick="change('edit',{id:${id},done:${!r.done}})">${r.done?'Reopen':'Mark answered'}</button><button class="push" onclick="change('edit',{id:${id},hidden:${!r.hidden}})">${r.hidden?'Restore':'Hide'}</button></div>`:''}</div></article>`
+ ${host?`<div class="actions"><button onclick="answer(${id})">${r.done?'Edit answer':'Answer'}</button>${r.cluster&&!r.hidden?`<button onclick="groupAnswer(${r.cluster})">Answer group</button>`:''}<button onclick="change('edit',{id:${id},done:${!r.done}})">${r.done?'Reopen':'Mark answered'}</button><button class="push" onclick="change('edit',{id:${id},hidden:${!r.hidden}})">${r.hidden?'Restore':'Hide'}</button></div>`:''}</div></article>`
 }
 function analysis(a,o){
  let n=a.length,v=a.filter(r=>r.mode==='Virtual').length,counts=state.cats.map(c=>[c,a.filter(r=>r.cat===c).length]).sort((x,y)=>y[1]-x[1])
@@ -109,7 +111,7 @@ function intelligencePanel(rows){
  const byId=new Map(rows.map(r=>[r.id,r]))
  const pending=state.pairs.length
  const pair=state.pairs[0]
- const findings=state.findings.map(f=>`<div class="finding"><h3>${esc(f.theme)}</h3><p>${esc(f.summary)}</p><div class="chips">${f.sources.map(id=>`<button onclick="locate(${id})">#${id}</button>`).join('')}</div></div>`).join('')
+ const findings=state.findings.map((f,i)=>`<div class="finding"><h3>${esc(f.theme)}</h3><p>${esc(f.summary)}</p><small>${f.reviewed?"Reviewed":"AI draft"}${f.sentiment?" · "+esc(f.sentiment):""}</small><div class="actions"><button onclick="theme(${i})">View theme</button><button onclick="editFinding(${i})">Edit summary</button></div><div class="chips">${f.sources.map(id=>`<button onclick="locate(${id})">#${id}</button>`).join('')}</div></div>`).join('')
  const eligible=rows.filter(r=>r.eligible).length
  return `<div class="panel intelligence"><div class="row"><h2>Event insights</h2><span class="live push ${state.ai?'':'off'}">${state.ai?'AI enabled':'Local mode'}</span></div>
  <div class="number">${distinct}</div><small>Distinct requests from ${rows.length} submissions</small>
@@ -125,6 +127,17 @@ function intelligencePanel(rows){
  ${findings?'<small style="display:block">Generated '+new Date(state.updated*1000).toLocaleTimeString()+' · Verify against sources</small>'+findings:'<p class="muted">Themes will appear here after processing.</p>'}
  ${eligible&&state.role!=='moderator'?'<button onclick="refreshAI()">Update summary</button>':''}`:'<p class="muted">Using keywords and exact matches. Enable AI on the server for semantic matches and summaries.</p>'}
  <hr><h3>Download</h3><div class="actions"><button onclick="csv(false)">All visible CSV</button><button onclick="csv(true)">Unanswered CSV</button>${state.ai&&findings?'<button onclick="summaryFile()">Summary</button>':''}</div></div>`
+}
+function theme(i){
+ const f=state.findings[i];if(!f)return;clearFilters();themeIds=new Set(f.sources);render()
+}
+function editFinding(i){
+ const f=state.findings[i],version=state.version
+ modal('Review insight',`<label>Theme<input id="findingTheme" maxlength="100" value="${esc(f.theme)}" required></label><label>Summary<textarea id="findingSummary" maxlength="500" required>${esc(f.summary)}</textarea></label>`,()=>change('edit_finding',{index:i,version,theme:$('findingTheme').value,summary:$('findingSummary').value},closeDialog))
+}
+function groupAnswer(cluster){
+ const rows=state.rows.filter(r=>!r.hidden&&r.cluster===cluster)
+ modal('Answer selected requests',`<small>Select each question that this reply resolves.</small>${rows.map(r=>`<label><input type="checkbox" name="groupMember" value="${r.id}" ${r.done?'':'checked'}> ${esc(r.body)}</label>`).join('')}<textarea id="groupReply" maxlength="1200" rows="4"></textarea>`,()=>change('group_answer',{cluster,ids:Array.from(document.querySelectorAll('[name=groupMember]:checked'),e=>Number(e.value)),answer:$('groupReply').value},closeDialog))
 }
 function retryAI(){change('retry',{})}
 function refreshAI(){change('summary',{})}

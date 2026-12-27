@@ -4,6 +4,7 @@ import math
 import re
 
 from openai import OpenAI
+from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 
@@ -24,6 +25,7 @@ class Finding(Output):
     theme: str
     summary: str
     sources: list[int]
+    sentiment: Literal['positive','neutral','negative','mixed']
 
 
 class Analysis(Output):
@@ -59,7 +61,7 @@ class Provider:
         return response.output_parsed
 
     def classify(self, text, categories):
-        result = self.parse(Category, "Select exactly one of the supplied category labels. "
+        result = self.parse(Category, "Understand questions in any language and select exactly one of the supplied category labels. "
                             "If unclear, choose General and flag uncertain.",
                             {"question": redact(text), "categories": categories})
         if result.category not in categories:
@@ -96,14 +98,14 @@ class Provider:
                          group=r["cluster"], category=r["cat"]) for r in batch]
             result = self.parse(Analysis, "Identify up to five recurring themes and unresolved "
                                 "requests in this batch. Give a short title, a one sentence "
-                                "summary without numerical counts, and supporting question IDs "
+                                "summary in English without numerical counts, sentiment expressed in the source questions, and supporting question IDs "
                                 "for each. Do not invent answers.", data)
             allowed = {r["id"] for r in data}
             for f in result.findings[:5]:
                 ids = sorted(set(f.sources))
                 if not ids or not set(ids) <= allowed or not f.theme.strip() or not f.summary.strip():
                     raise ValueError("Missing or invalid evidence")
-                findings.append(dict(theme=f.theme[:100], summary=f.summary[:500], sources=ids))
+                findings.append(dict(theme=f.theme[:100], summary=f.summary[:500], sources=ids,sentiment=f.sentiment))
         if not findings:
             raise ValueError("Missing findings")
         return findings

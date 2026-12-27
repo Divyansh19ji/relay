@@ -90,6 +90,17 @@ def review(db, d):
     invalidate(db)
 
 
+def edit_finding(db, data, field):
+    raw, version = db.execute("SELECT findings,version FROM report").fetchone()
+    findings = json.loads(raw)
+    index = data.get("index")
+    if data.get("version") != version or type(index) is not int or not 0 <= index < len(findings):
+        raise ValueError("Summary changed. Refresh and try again.")
+    findings[index].update(theme=field(data,"theme",100),summary=field(data,"summary",500),reviewed=True)
+    db.execute("UPDATE report SET findings=?,version=version+1", (json.dumps(findings),))
+    db.execute("DELETE FROM jobs WHERE kind='summary'")
+
+
 def dashboard(db, rows):
     info = {q:(source,cluster,consent) for q,source,cluster,consent in
             db.execute("SELECT q,source,cluster,consent FROM enrichment")}
@@ -105,8 +116,8 @@ def dashboard(db, rows):
     pairs = [dict(a=a,b=b,reason=r) for a,b,r in db.execute(
         "SELECT a,b,reason FROM pairs WHERE state='pending'") if a in visible and b in visible
         and (info[a][1] or a) != (info[b][1] or b)]
-    findings,updated = db.execute("SELECT findings,updated FROM report").fetchone()
-    return dict(pairs=pairs, findings=json.loads(findings), updated=updated,
+    findings,updated,version = db.execute("SELECT findings,updated,version FROM report").fetchone()
+    return dict(pairs=pairs, findings=json.loads(findings), updated=updated, version=version,
                 failed=sum(n>=3 for _,_,n in jobs), queued=sum(n<3 for _,_,n in jobs))
 
 
@@ -144,7 +155,7 @@ def step(db, provider, categories):
             else:
                 db.execute("BEGIN IMMEDIATE")
             if kind == "summary":
-                if not db.execute("UPDATE report SET findings=?,updated=? WHERE version=?",
+                if not db.execute("UPDATE report SET findings=?,updated=?,version=version+1 WHERE version=?",
                                   (json.dumps(findings),int(time.time()),revision)).rowcount:
                     return True
                 # New arrivals do not invalidate earlier evidence. Schedule the next

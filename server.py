@@ -150,6 +150,20 @@ def dispatch(db,d,host,enabled,public_url):
         db.execute("UPDATE jobs SET tries=0,due=0 WHERE tries>=3")
     elif op=='summary' and enabled:
         intelligence.invalidate(db,immediate=True)
+    elif op=='group_answer':
+        ids=d.get('ids')
+        if not isinstance(ids,list) or not ids or len(ids)>500 or any(type(i) is not int for i in ids):
+            raise ValueError('Select questions in a confirmed group.')
+        cluster=int(d.get('cluster'))
+        members={r[0] for r in db.execute(
+            'SELECT q FROM enrichment JOIN questions ON q=id WHERE cluster=? AND hidden=0',(cluster,))}
+        if not set(ids)<=members:
+            raise ValueError('Group changed. Refresh and select again.')
+        answer=field(d,'answer',1200,False)
+        db.executemany('UPDATE questions SET done=1,answer=? WHERE id=?',[(answer,q) for q in set(ids)])
+        intelligence.invalidate(db)
+    elif op=='edit_finding':
+        intelligence.edit_finding(db,d,field)
     elif op=='edit':
         q=int(d.get('id'))
         if not db.execute("SELECT 1 FROM questions WHERE id=?",(q,)).fetchone():

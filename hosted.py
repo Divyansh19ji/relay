@@ -33,7 +33,7 @@ from storage import Postgres, notify, write_lock
 log = logging.getLogger(__name__)
 COOKIE = "__Host-relay"
 PUBLIC_OPS = {"read", "ask", "vote"}
-MOD_OPS = {"read", "edit", "review"}
+MOD_OPS = {"read", "edit", "review", "group_answer", "edit_finding"}
 ADMIN_OPS = MOD_OPS | {"settings", "summary", "retry"}
 
 

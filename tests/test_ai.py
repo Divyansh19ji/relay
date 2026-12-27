@@ -49,7 +49,7 @@ class WorkerTest(unittest.TestCase):
             "Category": dict(category=self.category, uncertain=False),
             "Matches": dict(duplicates=[1]),
             "Analysis": dict(findings=[dict(theme="Materials", summary="Slides requested",
-                                            sources=self.sources)])
+                                            sources=self.sources,sentiment="neutral")])
         }[name]
         return httpx.Response(200,json={
             "id":"resp_1","object":"response","created_at":1,"status":"completed",
@@ -160,3 +160,21 @@ class WorkerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.api("ask",host=False,body="test",mode="Virtual")
         self.assertFalse(self.api("read")["rows"])
+
+    def test_group_answer_and_summary_review(self):
+        self.ask("Where are the slides?")
+        self.ask("Could you send the deck?")
+        self.drain()
+        initial=self.api("read")
+        self.api("edit_finding",index=0,version=initial["version"],theme="Materials",summary="Slides requested by attendees")
+        edited=self.api("read")
+        self.assertTrue(edited["findings"][0]["reviewed"])
+        with self.assertRaises(ValueError):
+            self.api("edit_finding",index=0,version=initial["version"],theme="Old",summary="Outdated")
+        self.api("review",id=1,other=2,action="confirm")
+        self.api("group_answer",cluster=1,ids=[2],answer="Tomorrow")
+        rows={r["id"]:r for r in self.api("read")["rows"]}
+        self.assertTrue(rows[2]["done"])
+        self.assertFalse(rows[1]["done"])
+        with self.assertRaises(ValueError):
+            self.api("group_answer",host=False,cluster=1,ids=[1],answer="No")

@@ -64,3 +64,11 @@ Use the database provider's encrypted backups or run pg_dump in custom format to
 ## Continuous integration
 
 [ci/verify.yml](../ci/verify.yml) is an inactive GitHub Actions template. The publishing token lacks workflow permissions. A maintainer with workflow access can activate it by moving the file to `.github/workflows/verify.yml` after review. It starts pgvector on PostgreSQL 17, runs the Python suite against a disposable database and builds the hosted image. Until activated, run the tests and image build locally.
+
+## Feature completion and pilot configuration
+
+The hosted application includes group answers, theme filters, frequency sorting, moderator summary edits, multilingual model instructions and theme sentiment labels. AI summary edits are preserved until the underlying questions change or an organizer regenerates the report. Sentiment represents the model's interpretation of a theme's supporting questions.
+
+The existing event links and iframe work for hybrid meetings. Share the link in Zoom or Teams chat, or display the QR code on a meeting slide. Native Zoom/Teams apps require platform-specific app registration and authorization and are not part of this build. To run multiple events in parallel, deploy isolated Relay instances with separate databases, domains and staff access mappings. A shared multi-event organizer dashboard is not implemented.
+
+Before a live event, configure the identity and AI services, review the model output against organizer-labeled examples, validate the real website embed, and test the agreed peak load. See the pilot acceptance criteria in the project scope. The hosted build and test fixtures can run without a paid model.
