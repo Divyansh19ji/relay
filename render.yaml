@@ -1,0 +1,42 @@
+# Pilot deployment. Review plan costs and secrets before applying.
+databases:
+  - name: relay-pg
+    databaseName: relay
+    user: relay
+    postgresMajorVersion: "17"
+    plan: basic-1gb
+    region: oregon
+    ipAllowList: []
+services:
+  - type: web
+    runtime: docker
+    name: relay-web
+    region: oregon
+    plan: starter
+    autoDeployTrigger: "off"
+    preDeployCommand: python storage.py
+    healthCheckPath: /readyz
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase: {name: relay-pg, property: connectionString}
+      - key: SESSION_SECRET
+        generateValue: true
+      - {key: RELAY_URL, sync: false}
+      - {key: OIDC_ISSUER, sync: false}
+      - {key: OIDC_CLIENT_ID, sync: false}
+      - {key: OIDC_CLIENT_SECRET, sync: false}
+      - {key: STAFF_ROLES, sync: false}
+      - {key: RELAY_AI, value: "0"}
+  - type: worker
+    runtime: docker
+    name: relay-worker
+    region: oregon
+    plan: starter
+    autoDeployTrigger: "off"
+    preDeployCommand: python storage.py
+    dockerCommand: python worker.py
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase: {name: relay-pg, property: connectionString}
+      - {key: RELAY_AI, value: "0"}
+      - {key: AI_CALL_LIMIT, value: "1000"}
