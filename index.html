@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relay · Live Q&A</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#191f37;font:15px/1.5 'Segoe UI',system-ui,sans-serif;--blue:#5146d8;--line:#e1e4ee;--muted:#656d84}
+header{background:white;border-bottom:1px solid var(--line)}nav,main{max-width:1180px;margin:auto;padding:0 4%}nav,.row,.tools,.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}nav{height:70px}b.logo{font-size:24px;letter-spacing:-1.3px;display:flex;gap:9px;align-items:center}svg{display:block}.push{margin-left:auto}.muted,small{color:var(--muted)}small{font-size:13px}main{padding-bottom:60px}.hero{padding:34px 0 26px}h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,4vw,36px);letter-spacing:-1.3px;line-height:1.25;overflow-wrap:anywhere}h2{font-size:19px;letter-spacing:-.5px}h3{font-size:15px}button,select,input,textarea,a.btn{font:inherit;color:inherit;background:white;border:1px solid #dce0eb;border-radius:10px;padding:10px 14px;max-width:100%}button,a.btn{cursor:pointer;text-decoration:none;font-weight:600;font-size:14px}button:hover,a.btn:hover{background:#f1efff;border-color:#bbb4fc}.primary,.primary:hover{background:var(--blue);color:white;border-color:var(--blue)}button:disabled{opacity:.55;cursor:default}.live{background:#e0f6ee;color:#147456;padding:5px 11px;font-size:12px;border-radius:40px;font-weight:700}.off{background:#fff1da;color:#995818}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}.panel,article,dialog{background:white;border:1px solid var(--line);border-radius:17px;padding:22px;box-shadow:0 3px 7px #20265304}.panel,article{margin-bottom:14px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:10px}.stats .panel{padding:16px 20px}.number{font-size:30px;font-weight:650;letter-spacing:-1px;line-height:1.3}.tools{gap:8px;margin-bottom:14px}.tools>*{font-size:14px;padding:9px}.tools input{flex:1;min-width:120px;width:140px}.tabs{display:flex;gap:20px;margin:0 0 16px;border-bottom:1px solid var(--line);overflow:auto}.tabs button{padding:12px 0;white-space:nowrap;border:none;border-radius:0;background:none;color:var(--muted)}.tabs .active{color:var(--blue);box-shadow:inset 0 -3px var(--blue)}
+article{display:flex;gap:16px;align-items:start;padding:20px}.content{min-width:0;flex:1;overflow-wrap:anywhere}.question{font-size:17px;font-weight:600;line-height:1.45;margin:10px 0;white-space:pre-wrap}.vote{min-width:49px;padding:5px 8px;display:grid;justify-items:center;gap:2px;color:var(--blue);font-size:16px}.vote.on,.tag{background:#eeebff;color:#5043bc}.tag,select.tag{font-size:12px;padding:4px 8px;border-radius:7px;font-weight:600;border:0}.answer{white-space:pre-wrap;padding:12px 14px;margin-top:14px;border-radius:9px;background:#edf9f5;color:#195943}.actions{margin-top:14px;gap:8px}.actions button{font-size:13px;padding:6px 10px}.bar{height:7px;background:#eff0f6;border-radius:5px;margin:6px 0 12px}.bar div{background:#7465ec;border-radius:5px;height:100%}.breakdown{width:100%;padding:0;border:none;font-weight:500;text-align:left}.breakdown:hover{background:white;color:var(--blue)}.chips{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0}.chips button{font-size:13px;padding:5px 9px;overflow-wrap:anywhere}.chips b{color:var(--blue);margin-left:5px}aside h2{margin-bottom:16px}hr{border:0;border-top:1px solid var(--line);margin:20px 0}
+.empty{text-align:center;padding:44px 16px}.empty svg{margin:0 auto 16px}.empty p{margin:7px 0 18px}.attendee main{max-width:810px}.attendee .grid{display:block}.attendee .hero{padding:24px 0 18px}textarea{resize:vertical;width:100%;display:block}#ask textarea{border:0;padding:10px 0;font-size:17px;min-height:92px}#ask input{flex:1;min-width:125px;width:140px}dialog{width:min(94vw,480px);color:inherit;padding:26px}dialog::backdrop{background:#14182d69}dialog input,dialog textarea{width:100%;margin:8px 0 14px}dialog img{display:block;margin:auto;width:190px}dialog label{display:block;margin-top:14px}#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#181d36;color:white;padding:12px 19px;border-radius:12px;z-index:9;width:max-content;max-width:90%}#error{background:#fff1db;color:#814418;padding:10px;text-align:center}[hidden]{display:none!important}.embed header,.embed .hero h1{display:none}.embed .hero{padding:10px 0}
+@media(max-width:850px){.grid{display:flex;flex-direction:column}.grid>*{width:100%}.stats{grid-template-columns:1fr 1fr;gap:8px}.stats .panel{margin:0;padding:12px}.hero{padding:20px 0}.hero .push{margin:0}.panel,article{padding:15px}article{gap:10px}.tabs{gap:14px}.tools input{flex-basis:100%}.tools select{flex:1}.row{gap:8px}#ask button{width:100%}.question{font-size:16px}.vote{min-width:40px}.number{font-size:25px}}
+</style>
+<body>
+<header><nav><b class="logo"><svg width="34" height="34" viewBox="0 0 36 36"><rect width="36" height="36" fill="#5146d8" rx="11"/><path d="M9 11h18v12H17l-5 5v-5H9z" fill="white"/><path stroke="#5146d8" stroke-width="2" d="M13 16h10m-10 3h6"/></svg>Relay</b><small class="push" id="role"></small></nav></header>
+<div id="error" hidden role="alert"></div>
+<main>
+<div class="row hero"><h1 id="title">Conference Q&A</h1><span class="live" id="live">Connecting…</span><div class="row push" id="controls" hidden><button onclick="settings()">Event settings</button><button class="primary" onclick="share()">Share event ↗</button></div></div>
+<div class="stats" id="stats" hidden></div>
+<div class="grid"><section>
+<form class="panel" id="ask" hidden><h2>Ask a question</h2><textarea aria-label="Your question" maxlength="500" required placeholder="What would you like to ask the speakers?"></textarea><div class="row"><input aria-label="Name" placeholder="Name (optional)" maxlength="45"><select aria-label="Attendance" required><option value="">Joining…</option><option>In person</option><option>Virtual</option></select><button class="primary">Post question ↑</button></div><small style="display:block;margin-top:12px">Everyone can see your question and name. Leave the name blank to post anonymously.</small></form>
+<div class="tabs" id="tabs"></div>
+<div class="tools"><input type="search" id="search" placeholder="Search questions" aria-label="Search questions"><select id="cat" aria-label="Category"></select><select id="sort" aria-label="Sort"><option>Most votes</option><option>Newest</option><option>Oldest</option><option>Category</option></select></div>
+<div id="feed"></div></section>
+<aside id="insights" hidden></aside></div>
+</main>
+<dialog id="dialog"></dialog><div id="toast" hidden role="status"></div>
+<script>
+const $=id=>document.getElementById(id),host=location.pathname==='/host',esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
+let key=location.hash.slice(1),visitor=Math.random().toString(36).slice(2)+Date.now(),state,tab='All',last='',timer,seq=0
+try{visitor=localStorage.relayVisitor||visitor;localStorage.relayVisitor=visitor;if(host){key=key||sessionStorage.relayKey||'';sessionStorage.relayKey=key;history.replaceState(null,'','/host')}}catch{}
+document.body.className=host?'':'attendee '+(location.pathname==='/embed'?'embed':'')
+$('role').textContent=host?'Organizer dashboard':'Audience Q&A'
+function notice(t){clearTimeout(timer);$('toast').textContent=t;$('toast').hidden=false;timer=setTimeout(()=>$('toast').hidden=true,3200)}
+async function api(op,data={}){
+ const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({op,visitor,...data}),signal:AbortSignal.timeout(8000)})
+ const obj=await res.json();if(!res.ok)throw Error(obj.error||'Request failed');return obj
+}
+async function refresh(){
+ let n=++seq
+ try{let s=await api('read');if(n!==seq)return
+ if(host&&!s.host)throw Error('Open the private organizer link printed in the Relay server window.')
+ $('error').hidden=true
+ let signature=JSON.stringify(s);if(signature===last)return
+ state=s;$('title').textContent=s.title;document.title=s.title+' · Relay'
+ $('live').textContent=s.paused?'Ⅱ Paused':'● Live';$('live').className='live'+(s.paused?' off':'')
+ $('controls').hidden=$('stats').hidden=$('insights').hidden=!host
+ $('ask').hidden=host||s.paused
+ if(!last)$('cat').innerHTML='<option value="">All categories</option>'+s.cats.map(c=>'<option>'+c+'</option>').join('')
+ render();last=signature
+ }catch(e){if(n===seq){$('error').hidden=false;$('error').textContent=e.message+' · Retrying…'}}
+}
+async function change(op,data,ok){
+ try{await api(op,data);if(ok)ok();await refresh()}catch(e){if($('dialog').open)$('problem').textContent=e.message;else notice(e.message)}
+}
+$('ask').onsubmit=async e=>{
+ e.preventDefault();let [body,name,mode,btn]=e.target.elements;btn.disabled=true
+ await change('ask',{body:body.value,name:name.value,mode:mode.value},()=>{body.value='';clearFilters();$('sort').value='Newest';notice('Question posted')});btn.disabled=false
+}
+function clearFilters(){tab='All';$('search').value=$('cat').value='';render()}
+function filter(c,t=''){$('cat').value=c;$('search').value=t;tab='All';render();$('tabs').scrollIntoView({behavior:'smooth'})}
+function render(){
+ if(!state)return
+ let all=state.rows.filter(r=>!r.hidden),open=all.filter(r=>!r.done),groups={All:all,Unanswered:open,Answered:all.filter(r=>r.done)}
+ if(host)groups.Hidden=state.rows.filter(r=>r.hidden)
+ $('tabs').innerHTML=Object.entries(groups).map(([t,a])=>`<button class="${tab===t?'active':''}" onclick="tab='${t}';render()">${t} · ${a.length}</button>`).join('')
+ let q=$('search').value.trim().toLowerCase(),c=$('cat').value
+ let rows=groups[tab].filter(r=>(!c||r.cat===c)&&[r.name,r.body,r.answer].some(x=>x.toLowerCase().includes(q)))
+ rows.sort((a,b)=>[b.votes-a.votes,b.id-a.id,a.id-b.id,a.cat.localeCompare(b.cat)||b.votes-a.votes][$('sort').selectedIndex])
+ $('feed').innerHTML=rows.map(card).join('')||`<div class="panel empty"><svg width="58" height="52" viewBox="0 0 58 52"><path fill="#dedaff" d="M18 15h39v29h-5v8l-10-8H18z"/><path fill="#6254e8" d="M1 1h43v31H19L9 41v-9H1z"/><path stroke="white" stroke-width="3" d="M11 13h23M11 20h15"/></svg><h2>${q||c||tab!=='All'?'No matching questions':'No questions yet'}</h2>${q||c||tab!=='All'?'<br><button onclick="clearFilters()">Show all questions</button>':host?'<p class="muted">Invite your audience with a link or QR code.</p><button onclick="share()">Share event ↗</button>':'<p class="muted">'+(state.paused?'Submissions are paused.':'Be the first to ask a question.')+'</p>'}</div>`
+ if(host)analysis(all,open)
+}
+function card(r){
+ let id=r.id
+ return `<article><button class="vote ${r.voted?'on':''}" aria-label="Upvote, ${r.votes} votes" aria-pressed="${!!r.voted}" ${state.paused||r.hidden?'disabled':''} onclick="change('vote',{id:${id},on:${!r.voted}})"><svg width="18" height="14"><path d="M3 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>${r.votes}</button><div class="content"><div class="row">${host?`<select aria-label="Change category" class="tag" onchange="change('edit',{id:${id},cat:this.value})">${state.cats.map(c=>'<option '+(c===r.cat?'selected':'')+'>'+c+'</option>').join('')}</select>`:'<span class="tag">'+r.cat+'</span>'}${r.done?'<span class="live">✓ Answered</span>':''}</div>
+ <p class="question">${esc(r.body)}</p><small>${esc(r.name)} · ${r.mode} · ${new Date(r.created*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</small>
+ ${r.answer?'<div class="answer"><b>Organizer</b><br>'+esc(r.answer)+'</div>':''}
+ ${host?`<div class="actions"><button onclick="answer(${id})">${r.done?'Edit answer':'Answer'}</button><button onclick="change('edit',{id:${id},done:${!r.done}})">${r.done?'Reopen':'Mark answered'}</button><button class="push" onclick="change('edit',{id:${id},hidden:${!r.hidden}})">${r.hidden?'Restore':'Hide'}</button></div>`:''}</div></article>`
+}
+function analysis(a,o){
+ let n=a.length,v=a.filter(r=>r.mode==='Virtual').length,counts=state.cats.map(c=>[c,a.filter(r=>r.cat===c).length]).sort((x,y)=>y[1]-x[1])
+ $('stats').innerHTML=[['Questions',n],['Unanswered',o.length],['Answered',n-o.length],['Total votes',a.reduce((s,r)=>s+r.votes,0)]].map(([l,x])=>`<div class="panel"><small>${l}</small><div class="number">${x}</div></div>`).join('')
+ $('insights').innerHTML=`<div class="panel"><h2>Questions by category</h2>${counts.map(([c,x])=>`<button class="breakdown" onclick="filter('${c}')"><span class="row">${c}<b class="push">${x}</b></span><div class="bar"><div style="width:${100*x/(n||1)}%"></div></div></button>`).join('')}<hr><h3>Where questions came from</h3><div class="bar" style="background:${n?'#36b899':'#eff0f6'}"><div style="width:${100*(n-v)/(n||1)}%"></div></div><div class="row"><small>In person · ${n-v}</small><small class="push">Virtual · ${v}</small></div></div>
+ <div class="panel"><h2>Recurring terms</h2><small>Number of visible questions mentioning each word.</small><div class="chips">${state.topics.map(([w,x])=>`<button onclick="filter('','${esc(w)}')">${esc(w)}<b>${x}</b></button>`).join('')||'<small>Waiting for repeated words…</small>'}</div></div>`
+}
+function modal(title,html,save){
+ let d=$('dialog');d.innerHTML=`<form><div class="row"><h2>${title}</h2><button class="push" type="button" aria-label="Close" onclick="this.closest('dialog').close()">×</button></div>${html}<div id="problem" role="alert"></div>${save?'<button class="primary">Save changes</button>':''}</form>`
+ d.firstChild.onsubmit=e=>{e.preventDefault();if(save)save()};d.showModal()
+}
+function settings(){modal('Event settings',`<label>Event name<input id="eventName" required maxlength="80" value="${esc(state.title)}"></label><label><input style="width:auto" type="checkbox" id="pause" ${state.paused?'checked':''}> Pause submissions and voting</label><br>`,()=>change('settings',{title:$('eventName').value,paused:$('pause').checked},closeDialog))}
+function closeDialog(){$('dialog').close()}
+function answer(id){let r=state.rows.find(x=>x.id===id);modal('Organizer answer',`<p style="overflow-wrap:anywhere;margin:12px 0">${esc(r.body)}</p><small>Saving marks this answered. Leave blank for a spoken answer. Reopening removes the published reply.</small><textarea aria-label="Answer" id="reply" maxlength="1200" rows="5">${esc(r.answer)}</textarea>`,()=>change('edit',{id,done:true,answer:$('reply').value},closeDialog))}
+function share(){
+ let url=state.url,local=url.includes('127.0.0.1')||url.includes('localhost')
+ modal('Share event',`${local?'<p class="answer">Preview on this computer only. Start LAN mode for phones on the same network.</p>':state.qr?'<img src="/qr" alt="Scan to join">':''}<label>Attendee link<input id="link" readonly value="${esc(url)}"></label><div class="row"><button type="button" onclick="copyText('link',this)">Copy link</button><a class="btn" target="_blank" rel="noopener" href="${esc(url)}">Open audience view ↗</a></div><label>Embed in your website<textarea id="snippet" readonly rows="4">${esc('<iframe title="Live Q&A" src="'+url+'embed" width="100%" height="720" style="border:0"></iframe>')}</textarea></label><button type="button" onclick="copyText('snippet',this)">Copy embed code</button>`)
+}
+async function copyText(id,b){$(id).select();try{await navigator.clipboard.writeText($(id).value);b.textContent='Copied ✓'}catch{b.textContent='Press Ctrl+C to copy'}}
+for(let id of ['search','sort','cat'])$(id).oninput=render
+async function poll(){await refresh();setTimeout(poll,2500)}poll()
+</script></body></html>

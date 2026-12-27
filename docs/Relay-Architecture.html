@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relay | Phase 1 system architecture</title>
+<style>
+*{box-sizing:border-box}body{background:#e9edf3;color:#192b43;font:15px/1.48 "Segoe UI",sans-serif;margin:0}main{max-width:970px;margin:auto}section{padding:5% 6%;background:white;margin:25px auto}header{display:flex;justify-content:space-between;color:#3254a1;font-size:12px;font-weight:700;letter-spacing:1.5px;border-bottom:1px solid #cedae6;padding-bottom:14px}h1{letter-spacing:-1.3px;font-size:36px;line-height:1.1;margin:22px 0 12px}h2{font-size:20px;letter-spacing:-.4px;margin:22px 0 8px}p{margin:7px 0 12px}a{color:#264caa;text-underline-offset:3px}table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid #dae2ed}th{background:#edf2f8}td:first-child{font-weight:600;width:21%}figure{margin:20px 0;background:#f4f7fb;padding:18px;border-radius:12px;text-align:center;font-size:13px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}.box{background:white;border:1px solid #cfdbe9;border-radius:8px;padding:10px}.box b{display:block;font-size:16px}.api{background:#192f51;color:white}.db{background:#dde8ff;border-color:#bfcef0}.ai{background:#d6f5e9;border-color:#a3decb}.arrow{padding:5px;color:#425a76;font-weight:600}.note{padding:13px 16px;border-left:4px solid #139473;background:#edf9f6;margin:15px 0}code{font-size:.93em;overflow-wrap:anywhere}li{padding:3px 0}ol,ul{padding-left:22px;margin:6px 0}small{color:#4f6078}button{font:inherit;border:none;background:#192f51;color:white;padding:9px 16px;border-radius:7px;cursor:pointer}nav{display:flex;justify-content:space-between;align-items:center;padding:20px 6% 0}nav a{margin-right:14px;font-size:14px}
+@media screen and (max-width:650px){h1{font-size:28px}section{padding:5% 4%}td,th{padding:6px;font-size:13px;overflow-wrap:anywhere}table{table-layout:fixed}th:first-child{width:25%}nav{flex-wrap:wrap;gap:10px}.pair{grid-template-columns:1fr}figure{padding:10px}}
+@page{size:A4;margin:13mm}
+@media print{nav{display:none}body{background:white;font-size:9.5pt;line-height:1.32;print-color-adjust:exact;-webkit-print-color-adjust:exact}section{margin:0;padding:0;break-after:page}section:last-child{break-after:auto}li{padding:2px 0}h1{font-size:23pt}h2{font-size:14pt;margin:14px 0 6px}td,th{font-size:9pt;padding:5px}figure{margin:10px 0;padding:12px}.box{padding:7px}.note{margin:10px 0}tr{break-inside:avoid}}
+</style>
+<main>
+<nav><div><a href="#design">Architecture</a><a href="#ai">AI workflow</a><a href="#ops">Delivery</a></div><button onclick="print()">Print / Save PDF</button></nav>
+<section id="design"><header><span>RELAY / PHASE 1</span><span>01 &nbsp; SYSTEM DESIGN</span></header>
+<h1>Live event Q&A architecture</h1>
+<p>For one English-language hybrid event at a time, use one codebase, two running processes and one managed database. Save each question before calling AI so attendees can participate throughout a model outage.</p>
+<figure aria-label="Data flow between clients, API, database, worker and AI provider">
+<div class="pair"><div class="box"><b>Audience</b>QR code · shared link · website iframe</div><div class="box"><b>Organizers & moderators</b>Private dashboard · reports</div></div>
+<div class="arrow">↓ HTTPS requests &nbsp; &nbsp; ↑ Live updates via Server-Sent Events</div>
+<div class="box api"><b>FastAPI web service</b>Serves React app · validates permissions · handles questions, votes, moderation and exports</div>
+<div class="arrow">↓ Atomic writes &nbsp; &nbsp; ↑ Reads and change notifications</div>
+<div class="box db"><b>PostgreSQL + pgvector</b>Event records · voting · AI jobs · embeddings · review decisions · summary evidence</div>
+<div class="arrow">↓ Claim queued jobs &nbsp; &nbsp; ↑ Save validated results</div>
+<div class="box ai"><b>Python background worker</b>Remove identifiers · find candidate matches · validate AI output · retry failed jobs</div>
+<div class="arrow">↓ Minimal question text &nbsp; &nbsp; ↑ Vectors and structured results</div>
+<div class="box"><b>OpenAI API</b>Embeddings · classification · duplicate assessment · theme summaries</div>
+</figure>
+<h2>Recommended stack</h2>
+<table><tr><th>Layer</th><th>Choice and rationale</th></tr>
+<tr><td>Web client</td><td>React, TypeScript, Vite and TanStack Query. Share UI components across the mobile feed, embedded chat and dashboard. Use Recharts for trends and category totals.</td></tr>
+<tr><td>Application</td><td>Python, FastAPI, Pydantic, SQLAlchemy and Alembic. Keep the existing Python workflow and share validation between the API and worker.</td></tr>
+<tr><td>Live updates</td><td>REST for writes and Server-Sent Events (SSE) for one-way updates. On reconnect, refresh the current snapshot. Fall back to polling every three seconds if streaming fails.</td></tr>
+<tr><td>Storage & jobs</td><td>Managed PostgreSQL with <a href="https://github.com/pgvector/pgvector">pgvector</a>. Use a database job table for the pilot. This avoids a separate message broker and vector service.</td></tr>
+<tr><td>Identity</td><td>Managed OpenID Connect sign-in for staff, with event roles enforced on the server. Anonymous visitors get an event-scoped voting ID. It cannot guarantee one vote per person.</td></tr>
+<tr><td>Hosting</td><td>Docker on Render with an always-on web service, a <a href="https://render.com/docs/background-workers">background worker</a> and <a href="https://render.com/docs/postgresql-extensions">Postgres with the vector extension</a> in the same region. Use a separate staging database for rehearsals.</td></tr>
+</table>
+</section>
+<section id="ai"><header><span>RELAY / PHASE 1</span><span>02 &nbsp; AI INTEGRATION</span></header>
+<h1>From submissions to decisions</h1>
+<p>Start with the OpenAI Python SDK in the worker. These model choices are pilot candidates. Validate them against organizer-labeled questions before committing to a model version.</p>
+<table><tr><th>Task</th><th>Suggested model and output</th></tr>
+<tr><td>Categorize</td><td><a href="https://developers.openai.com/api/docs/models/gpt-5.4-nano">GPT-5.4 nano</a> selects an allowed category ID and returns a review flag. Give it category definitions and examples. Unclear cases go to General for review.</td></tr>
+<tr><td>Find candidates</td><td><a href="https://developers.openai.com/api/docs/models/text-embedding-3-small">text-embedding-3-small</a> creates one reusable vector per question. Search for the five closest visible questions from the same event using cosine distance. Also check for exact text matches after normalizing case and whitespace.</td></tr>
+<tr><td>Check duplicates</td><td><a href="https://developers.openai.com/api/docs/models/gpt-5.4-mini">GPT-5.4 mini</a> judges whether a single answer would fully resolve both requests. Return candidate ID, verdict (duplicate, related, distinct or uncertain) and a short explanation. Moderators confirm or reject suggestions.</td></tr>
+<tr><td>Analyze themes</td><td>Use GPT-5.4 mini to name themes and summarize open concerns with supporting question IDs. Refresh every 60 seconds when data changes and again at event close. Compute all counts in SQL.</td></tr>
+</table>
+<h2>Processing sequence</h2>
+<ol>
+<li><b>Accept.</b> Validate the event, pause state and submission limits. In one transaction, save the question with a client request ID, pending AI status and a job. Return the question ID after commit. Publish a change notification so connected clients refresh.</li>
+<li><b>Enrich.</b> Claim jobs using <a href="https://www.postgresql.org/docs/current/sql-select.html">FOR UPDATE SKIP LOCKED</a> with a short lease. Release the transaction before external calls. Run classification and embedding independently. Recheck recent submissions after bursts so simultaneous paraphrases are compared.</li>
+<li><b>Review.</b> Use the Responses API with <a href="https://developers.openai.com/api/docs/guides/structured-outputs">Structured Outputs</a>. Validate IDs, category membership and current visibility. Reject stale results after moderator edits. Save one suggestion per question pair. Keep rejected pairs suppressed and allow confirmed groups to be split.</li>
+<li><b>Summarize.</b> Use one representative per confirmed group while preserving unresolved differences. For long events, summarize bounded batches and combine findings using original evidence IDs. Validate every source against the current visible set. Discard stale summaries on hide or regroup, then regenerate.</li>
+</ol>
+<div class="note"><b>Example</b><br>“Where are the slides?” and “How can I get the deck?” are a potential match. “When will the recording be posted?” belongs to the same theme but needs its own answer. After confirmation, the dashboard shows three submissions and two requests.</div>
+<h2>Reliability and spending controls</h2>
+<p>Use idempotent jobs keyed by question, revision and task. Retry transient failures with backoff and a maximum attempt count. Send unresolved jobs to manual review. A timeout, refusal or invalid response must never block the feed. Keep the previous valid summary only while its sources remain eligible.</p>
+<p>Cache embeddings per event, skip unchanged summaries and cap candidate comparisons. Track tokens, retries and cost per event. At the agreed spending limit, pause AI processing and keep live moderation available.</p>
+</section>
+<section id="ops"><header><span>RELAY / PHASE 1</span><span>03 &nbsp; DELIVERY & OPERATIONS</span></header>
+<h1>Data, safeguards and launch tests</h1>
+<h2>Data model and interfaces</h2>
+<table><tr><th>Records</th><th>Responsibility</th></tr>
+<tr><td>Events & staff</td><td>Event settings, allowed embed origins, categories, user roles, pause state, content revision and retention deadline. Scope every record and query by event.</td></tr>
+<tr><td>Questions & votes</td><td>Original text, optional name, attendance mode, timestamp, AI and moderator categories, visibility and answer status. Unique vote per question and visitor ID. Keep replies linked to each question they resolve.</td></tr>
+<tr><td>AI & review</td><td>Vectors with model version, job leases, pair suggestions, confirmed memberships, rejected pairs, audit log, summary revisions and evidence IDs. Preserve original votes when grouping.</td></tr>
+<tr><td>Audience API</td><td><code>/events/{id}/questions</code> for listing and posting, <code>/votes</code> for voting and <code>/stream</code> for updates, all under the event path. Only expose public fields.</td></tr>
+<tr><td>Staff API</td><td>Role-protected routes for category edits, duplicate decisions, answers, visibility, event settings, analytics and exports. Generate an event summary and full or unanswered-only CSV from the same visible snapshot.</td></tr>
+</table>
+<h2>Privacy and control</h2>
+<ul>
+<li>Use HTTPS, secure staff sessions, CSRF protection and rate limits. Limit iframe embedding to approved event sites. Keep staff pages outside frames. Test embeds with third-party cookies disabled.</li>
+<li>Keep the AI key in the worker’s secret store. Exclude display names and visitor IDs, redact identifiable details where feasible and tell participants how text is processed. Treat submissions as untrusted text. Give models no tools or moderation permissions.</li>
+<li>Set <code>store=false</code> for Responses calls. Provider abuse-monitoring logs may retain content for up to 30 days by default, subject to exceptions. Confirm provider terms and deletion requirements before launch. <a href="https://developers.openai.com/api/docs/guides/your-data">OpenAI data controls</a></li>
+<li>Exclude question bodies from operational logs. Schedule deletion of questions, vectors, job payloads, reports and backups under an approved retention policy. Escape spreadsheet formulas in CSV exports.</li>
+</ul>
+<h2>Proposed pilot gates</h2>
+<table><tr><th>Test</th><th>Pass condition</th></tr>
+<tr><td>Live traffic</td><td>Use k6 and Playwright to verify 95% of submissions reach the dashboard within five seconds at agreed peak load. Repeat with AI offline. Check phone, iframe, reconnect and worker restart.</td></tr>
+<tr><td>AI quality</td><td>At least 85 correct categories on 100 unseen questions. Across 50 duplicate and 50 distinct pairs, find at least 40 duplicates with at least 90% precision. Include candidate retrieval in the test.</td></tr>
+<tr><td>Evidence</td><td>Cover at least four of the top five reviewer-identified themes. Check every finding against source questions. Hidden content must disappear and exported totals must match the dashboard.</td></tr>
+</table>
+<h2>Build order</h2>
+<p>First replace prototype storage and access controls. Next implement live delivery, AI jobs and moderator review. Then add evidence-linked summaries and exports. Rehearse outages, restore from backup and measure processing delays, queue age, errors and cost before launch.</p>
+<small>Design proposal based on scope v1.1. Confirm peak traffic, moderation policy, approved data region, retention period and event budget before sizing infrastructure. No deployment or benchmark is implied.</small>
+</section></main></html>
