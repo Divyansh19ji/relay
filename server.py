@@ -106,66 +106,74 @@ class Handler(BaseHTTPRequestHandler):
             db.execute('BEGIN IMMEDIATE')
         else:
             db.execute('BEGIN')
-        settings=dict(db.execute('SELECT title,paused FROM settings').fetchone())
-        if op=='read':
-            rows=[dict(r) for r in db.execute("""SELECT questions.*,count(v.q) votes,coalesce(max(v.visitor=?),0) voted
-                FROM questions LEFT JOIN votes v ON v.q=id WHERE hidden=0 OR ? GROUP BY id ORDER BY id DESC""",(visitor,host))]
-            result=dict(**settings,rows=rows,cats=CATS,host=host,ai=AI is not None)
-            if host:
-                result.update(intelligence.dashboard(db,rows))
-                counts=collections.Counter()
-                for r in rows:
-                    if not r['hidden']:
-                        counts.update(sorted({w for w in words(r['body']) if len(w)>2 and w not in STOP}))
-                result.update(topics=[(w,n) for w,n in counts.most_common(8) if n>1],url=PUBLIC,qr=bool(segno))
-            return result
-        if op in ('ask','vote') and settings['paused']: raise ValueError('Questions and voting are paused.')
-        if op=='ask':
-            body=field(d,'body',500)
-            mode=field(d,'mode',12)
-            if mode not in ('In person','Virtual'): raise ValueError('Select attendance type.')
-            if AI is not None and d.get('aiNotice') is not True:
-                raise ValueError('Refresh to review the AI processing notice.')
-            inserted=db.execute('INSERT INTO questions(body,name,mode,cat,created) VALUES(?,?,?,?,?)',(body,field(d,'name',45,False) or 'Anonymous',mode,classify(body),int(time.time())))
-            intelligence.enqueue(db,inserted.lastrowid,body,AI is not None)
-        elif op=='vote':
-            q=int(d.get('id'))
-            if not db.execute('SELECT id FROM questions WHERE id=? AND hidden=0',(q,)).fetchone(): raise ValueError('Question unavailable.')
-            if d.get('on'): db.execute('INSERT OR IGNORE INTO votes VALUES(?,?)',(q,visitor))
-            else: db.execute('DELETE FROM votes WHERE q=? AND visitor=?',(q,visitor))
-        elif not host: raise ValueError('Open the private organizer link from the server window.')
-        elif op=='settings':
-            db.execute('UPDATE settings SET title=?,paused=?',(field(d,'title',80),int(bool(d.get('paused')))))
-            if d.get('paused'):
-                intelligence.invalidate(db,immediate=True)
-        elif op=='review':
-            intelligence.review(db,d)
-        elif op=='retry' and AI is not None:
-            db.execute("UPDATE jobs SET tries=0,due=0 WHERE tries>=3")
-        elif op=='summary' and AI is not None:
+        return dispatch(db,d,host,AI is not None,PUBLIC)
+
+
+def dispatch(db,d,host,enabled,public_url):
+    op=d.get('op')
+    visitor=field(d,'visitor',80)
+    settings=dict(db.execute('SELECT title,paused FROM settings').fetchone())
+    if op=='read':
+        rows=[dict(r) for r in db.execute("""SELECT questions.*,count(v.q) votes,coalesce(max(CASE WHEN v.visitor=? THEN 1 ELSE 0 END),0) voted
+            FROM questions LEFT JOIN votes v ON v.q=id WHERE hidden=0 OR ? GROUP BY id ORDER BY id DESC""",(visitor,host))]
+        result=dict(**settings,rows=rows,cats=CATS,host=host,ai=enabled)
+        if host:
+            result.update(intelligence.dashboard(db,rows))
+            counts=collections.Counter()
+            for r in rows:
+                if not r['hidden']:
+                    counts.update(sorted({w for w in words(r['body']) if len(w)>2 and w not in STOP}))
+            result.update(topics=[(w,n) for w,n in counts.most_common(8) if n>1],url=public_url,qr=bool(segno))
+        return result
+    if op in ('ask','vote') and settings['paused']: raise ValueError('Questions and voting are paused.')
+    if op=='ask':
+        body=field(d,'body',500)
+        mode=field(d,'mode',12)
+        if mode not in ('In person','Virtual'): raise ValueError('Select attendance type.')
+        if enabled and d.get('aiNotice') is not True:
+            raise ValueError('Refresh to review the AI processing notice.')
+        inserted=db.execute('INSERT INTO questions(body,name,mode,cat,created) VALUES(?,?,?,?,?) RETURNING id',(body,field(d,'name',45,False) or 'Anonymous',mode,classify(body),int(time.time())))
+        intelligence.enqueue(db,inserted.fetchone()[0],body,enabled)
+    elif op=='vote':
+        q=int(d.get('id'))
+        if not db.execute('SELECT id FROM questions WHERE id=? AND hidden=0',(q,)).fetchone(): raise ValueError('Question unavailable.')
+        if d.get('on'): db.execute('INSERT INTO votes VALUES(?,?) ON CONFLICT DO NOTHING',(q,visitor))
+        else: db.execute('DELETE FROM votes WHERE q=? AND visitor=?',(q,visitor))
+    elif not host: raise ValueError('Open the private organizer link from the server window.')
+    elif op=='settings':
+        db.execute('UPDATE settings SET title=?,paused=?',(field(d,'title',80),int(bool(d.get('paused')))))
+        if d.get('paused'):
             intelligence.invalidate(db,immediate=True)
-        elif op=='edit':
-            q=int(d.get('id'))
-            if d.get('cat') in CATS:
-                db.execute('UPDATE questions SET cat=? WHERE id=?',(d['cat'],q))
-                db.execute("UPDATE enrichment SET source='Moderator' WHERE q=?", (q,))
-                db.execute("DELETE FROM jobs WHERE q=? AND kind='category'",(q,))
-            if 'hidden' in d:
-                if d['hidden']:
-                    if db.execute('SELECT 1 FROM enrichment WHERE q=? AND cluster IS NOT NULL',(q,)).fetchone():
-                        intelligence.review(db,dict(action='split',id=q))
-                    db.execute("DELETE FROM jobs WHERE q=?", (q,))
-                else:
-                    eligible=db.execute("SELECT consent,source FROM enrichment WHERE q=?", (q,)).fetchone()
-                    if eligible and eligible[0]:
-                        for kind in (['match'] if eligible[1]=='Moderator' else ['match','category']):
-                            db.execute('INSERT OR IGNORE INTO jobs(q,kind,due) VALUES(?,?,0)', (q,kind))
-                db.execute('UPDATE enrichment SET revision=revision+1 WHERE q=?',(q,))
-                db.execute('UPDATE questions SET hidden=? WHERE id=?',(int(bool(d['hidden'])),q))
-            if 'done' in d: db.execute('UPDATE questions SET done=?,answer=? WHERE id=?',(int(bool(d['done'])),field(d,'answer',1200,False),q))
-            intelligence.invalidate(db)
-        else: raise ValueError('Unknown action')
-        return {'ok':True}
+    elif op=='review':
+        intelligence.review(db,d)
+    elif op=='retry' and enabled:
+        db.execute("UPDATE jobs SET tries=0,due=0 WHERE tries>=3")
+    elif op=='summary' and enabled:
+        intelligence.invalidate(db,immediate=True)
+    elif op=='edit':
+        q=int(d.get('id'))
+        if not db.execute("SELECT 1 FROM questions WHERE id=?",(q,)).fetchone():
+            raise ValueError("Unknown question")
+        if d.get('cat') in CATS:
+            db.execute('UPDATE questions SET cat=? WHERE id=?',(d['cat'],q))
+            db.execute("UPDATE enrichment SET source='Moderator' WHERE q=?", (q,))
+            db.execute("DELETE FROM jobs WHERE q=? AND kind='category'",(q,))
+        if 'hidden' in d:
+            if d['hidden']:
+                if db.execute('SELECT 1 FROM enrichment WHERE q=? AND cluster IS NOT NULL',(q,)).fetchone():
+                    intelligence.review(db,dict(action='split',id=q))
+                db.execute("DELETE FROM jobs WHERE q=?", (q,))
+            else:
+                eligible=db.execute("SELECT consent,source FROM enrichment WHERE q=?", (q,)).fetchone()
+                if eligible and eligible[0]:
+                    for kind in (['match'] if eligible[1]=='Moderator' else ['match','category']):
+                        db.execute('INSERT INTO jobs(q,kind,due) VALUES(?,?,0) ON CONFLICT DO NOTHING', (q,kind))
+            db.execute('UPDATE enrichment SET revision=revision+1 WHERE q=?',(q,))
+            db.execute('UPDATE questions SET hidden=? WHERE id=?',(int(bool(d['hidden'])),q))
+        if 'done' in d: db.execute('UPDATE questions SET done=?,answer=? WHERE id=?',(int(bool(d['done'])),field(d,'answer',1200,False),q))
+        intelligence.invalidate(db)
+    else: raise ValueError('Unknown action')
+    return {'ok':True}
 
 if __name__=='__main__':
     port=int(os.getenv('PORT','8765'))

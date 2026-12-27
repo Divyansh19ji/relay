@@ -1,0 +1,66 @@
+name: relay
+x-image: &image
+  image: relay-phase1:local
+  build: .
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  tmpfs: [/tmp]
+x-db: &database
+  DATABASE_URL: postgresql://relay:${POSTGRES_PASSWORD:?use a URL-safe random password}@db:5432/relay
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: relay
+    restart: unless-stopped
+    volumes: [data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD","pg_isready","-U","relay","-d","relay"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+  migrate:
+    <<: *image
+    environment: *database
+    command: ["python","storage.py"]
+    depends_on:
+      db: {condition: service_healthy}
+  web:
+    <<: *image
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      <<: *database
+      RELAY_URL: ${RELAY_URL:?set HTTPS origin}
+      SESSION_SECRET: ${SESSION_SECRET:?set cookie signing secret}
+      OIDC_ISSUER: ${OIDC_ISSUER:?set issuer}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?set client ID}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?set client secret}
+      STAFF_ROLES: ${STAFF_ROLES:?set subject mapping}
+      EMBED_ORIGINS: ${EMBED_ORIGINS:-}
+      WRITE_LIMIT: ${WRITE_LIMIT:-300}
+      RELAY_AI: ${RELAY_AI:-0}
+    healthcheck:
+      test: ["CMD","python","-c","import os,urllib.request as u,urllib.parse as p; u.urlopen(u.Request('http://127.0.0.1:8000/readyz', headers={'Host':p.urlsplit(os.environ['RELAY_URL']).netloc}),timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      retries: 4
+  worker:
+    <<: *image
+    command: ["python","worker.py"]
+    restart: unless-stopped
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    environment:
+      <<: *database
+      RELAY_AI: ${RELAY_AI:-0}
+      AI_CALL_LIMIT: ${AI_CALL_LIMIT:-1000}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      PURGE_AT: ${PURGE_AT:-}
+volumes:
+  data:

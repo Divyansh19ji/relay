@@ -5,3 +5,9 @@
 !intelligence.py
 !provider.py
 !requirements.txt
+!requirements-hosted.txt
+!hosted.py
+!storage.py
+!worker.py
+!migrations
+!migrations/*.sql

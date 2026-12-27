@@ -27,25 +27,25 @@ def invalidate(db, immediate=False, preserve=False):
     if not preserve:
         db.execute("UPDATE report SET version=version+1, findings='[]'")
     if not db.execute("""SELECT 1 FROM enrichment JOIN questions ON id=q
-                         WHERE consent AND NOT hidden LIMIT 1""").fetchone():
+                         WHERE consent=1 AND hidden=0 LIMIT 1""").fetchone():
         db.execute("DELETE FROM jobs WHERE kind='summary'")
         return
     updated = db.execute("SELECT updated FROM report").fetchone()[0]
     due = time.time() if immediate else max(time.time()+2, updated+60)
     db.execute("""INSERT INTO jobs(q,kind,due) VALUES(0,'summary',?)
-                  ON CONFLICT(q,kind) DO UPDATE SET due=min(due,excluded.due), tries=0""", (due,))
+                  ON CONFLICT(q,kind) DO UPDATE SET due=CASE WHEN jobs.due<excluded.due THEN jobs.due ELSE excluded.due END, tries=0""", (due,))
 
 
 def suggest(db, a, b, reason):
     if a != b:
-        db.execute("INSERT OR IGNORE INTO pairs(a,b,reason) VALUES(?,?,?)",
+        db.execute("INSERT INTO pairs(a,b,reason) VALUES(?,?,?) ON CONFLICT DO NOTHING",
                    (min(a,b), max(a,b), reason))
 
 
 def enqueue(db, q, body, enabled):
     db.execute("INSERT INTO enrichment(q,consent) VALUES(?,?)", (q,int(enabled)))
     norm = lambda s: " ".join(s.casefold().split())
-    for other, text in db.execute("SELECT id,body FROM questions WHERE id!=? AND NOT hidden", (q,)):
+    for other, text in db.execute("SELECT id,body FROM questions WHERE id!=? AND hidden=0", (q,)):
         if norm(body) == norm(text):
             suggest(db, q, other, "Exact text")
             break
@@ -59,14 +59,14 @@ def review(db, d):
     a, b = sorted([int(d["id"]), int(d.get("other", d["id"]))])
     action = d.get("action")
     groups = dict(db.execute("""SELECT q,cluster FROM enrichment JOIN questions ON id=q
-                                WHERE NOT hidden"""))
+                                WHERE hidden=0"""))
     if a not in groups or b not in groups:
         raise ValueError("Question unavailable")
     if action == "split" and groups[a] is not None:
         members = [q for q in groups if groups[q] == groups[a]]
         for q in members:
             if q != a:
-                db.execute("INSERT OR REPLACE INTO pairs VALUES(?,?,?, 'rejected')",
+                db.execute("INSERT INTO pairs VALUES(?,?,?, 'rejected') ON CONFLICT(a,b) DO UPDATE SET state='rejected', reason='Split'",
                            (min(q,a), max(q,a), "Split"))
         remaining = [q for q in members if q != a]
         db.execute("UPDATE enrichment SET cluster=NULL WHERE q=?", (a,))
@@ -121,11 +121,11 @@ def step(db, provider, categories):
         if kind == "summary":
             revision = db.execute("SELECT version FROM report").fetchone()[0]
             rows = list(db.execute("""SELECT id,body,done,cluster,cat FROM questions
-                                     JOIN enrichment ON q=id WHERE NOT hidden AND consent ORDER BY id"""))
+                                     JOIN enrichment ON q=id WHERE hidden=0 AND consent=1 ORDER BY id"""))
             findings = provider.summarize(rows) if rows else []
         else:
             row = db.execute("""SELECT body,revision FROM questions JOIN enrichment ON q=id
-                                WHERE id=? AND NOT hidden AND consent""", (q,)).fetchone()
+                                WHERE id=? AND hidden=0 AND consent=1""", (q,)).fetchone()
             if row is None:
                 with db:
                     db.execute("DELETE FROM jobs WHERE q=?", (q,))
@@ -134,12 +134,15 @@ def step(db, provider, categories):
             if kind == "category":
                 category = provider.classify(body, categories)
             else:
-                items = [(i,t,json.loads(v)) for i,t,v in db.execute(
+                items = (lambda v: db.nearest(q,v)) if hasattr(db, "nearest") else [(i,t,json.loads(v)) for i,t,v in db.execute(
                     """SELECT id,body,vector FROM questions JOIN enrichment ON q=id
-                       WHERE NOT hidden AND consent AND vector IS NOT NULL AND id!=?""", (q,))]
+                       WHERE hidden=0 AND consent=1 AND vector IS NOT NULL AND id!=?""", (q,))]
                 vector, matches = provider.match(body, items)
         with db:
-            db.execute("BEGIN IMMEDIATE")
+            if hasattr(db, "begin_write"):
+                db.begin_write()
+            else:
+                db.execute("BEGIN IMMEDIATE")
             if kind == "summary":
                 if not db.execute("UPDATE report SET findings=?,updated=? WHERE version=?",
                                   (json.dumps(findings),int(time.time()),revision)).rowcount:
@@ -148,12 +151,12 @@ def step(db, provider, categories):
                 # snapshot without starving the dashboard during a busy session.
                 last = rows[-1]["id"] if rows else 0
                 if db.execute("""SELECT 1 FROM enrichment JOIN questions ON id=q
-                                 WHERE q>? AND consent AND NOT hidden LIMIT 1""",(last,)).fetchone():
+                                 WHERE q>? AND consent=1 AND hidden=0 LIMIT 1""",(last,)).fetchone():
                     db.execute("UPDATE jobs SET due=?,tries=0 WHERE kind='summary'",(time.time()+60,))
                     return True
             else:
                 current = db.execute("""SELECT revision,source FROM enrichment JOIN questions ON id=q
-                                        WHERE q=? AND NOT hidden""", (q,)).fetchone()
+                                        WHERE q=? AND hidden=0""", (q,)).fetchone()
                 if not current or current[0] != revision:
                     return True
                 if kind == "category" and current[1] != "Moderator":
@@ -163,7 +166,7 @@ def step(db, provider, categories):
                 elif kind == "match":
                     db.execute("UPDATE enrichment SET vector=? WHERE q=?", (json.dumps(vector),q))
                     for other in matches:
-                        if db.execute("SELECT 1 FROM questions WHERE id=? AND NOT hidden", (other,)).fetchone():
+                        if db.execute("SELECT 1 FROM questions WHERE id=? AND hidden=0", (other,)).fetchone():
                             suggest(db,q,other,"AI similarity")
             db.execute("DELETE FROM jobs WHERE q=? AND kind=?", (q,kind))
     except Exception as exc:

@@ -2,8 +2,9 @@
 
 Relay lets in-person and remote attendees submit questions and vote in the same feed. Organizers can review categories, moderate submissions and publish answers.
 
-**Phase 1 pilot** — The Python and SQLite app now includes optional OpenAI processing, duplicate review, linked theme summaries and CSV exports. The architecture document describes the longer-term deployment target.
+**Hosted Phase 1** runs FastAPI, PostgreSQL with pgvector, staff OpenID Connect sign-in, live updates and a separate AI worker. The local SQLite preview remains available for offline use.
 
+- [Hosted setup, configuration and operations](docs/Operations.md)
 - [Phase 1 scope and acceptance criteria](docs/Project-Scope.md)
 - [Architecture and AI integration](docs/Relay-Architecture.html) — open the downloaded HTML file in a browser.
 
@@ -35,11 +36,9 @@ QR codes require Segno, installed on the original computer. On another machine i
 
 ## Remote attendees and website embedding
 
-Local addresses are unreachable from the wider internet. For a small hosted pilot, run a single instance behind a managed HTTPS reverse proxy on a dedicated domain. The included Dockerfile expects a writable persistent volume mounted at /data. Set RELAY_URL to the public HTTPS origin, RELAY_KEY to a long random URL-safe secret stored privately, and route traffic to port 8765 (or set PORT). Use the public origin followed by /host#YOUR_SECRET for organizers. Keep console logs private because they contain the organizer link. Use / for attendees and /embed inside an iframe. Share event generates the HTML. The parent site must allow that iframe origin. Only serve over HTTPS for remote use.
+For remote access use the [hosted service](docs/Operations.md). Share the event's public HTTPS URL, or allow the event website through EMBED_ORIGINS and embed /embed. Staff use /host with their identity provider.
 
-Before a public rollout, add access controls and rate limiting at the proxy, review privacy and retention, and load-test with the expected crowd. The prototype uses Python's built-in HTTP server and polls the full feed. It is designed for small trials. Behind a proxy, the basic 120 writes per minute limit may apply across all visitors together. Anyone with the audience link can read and post immediately. Moderation happens after posting. Names are optional and unverified. Voting uses a browser identifier and cannot prevent determined repeat voting.
-
-## Turn on AI for a test event
+## Turn on AI for a local test event
 
 Local mode is the default. It uses English keywords, repeated terms and exact matches. In AI mode, submitted question text goes to OpenAI and can incur API costs. Use a project with appropriate access and monitor usage. Configure OPENAI_API_KEY in a server-side secret manager or environment, never in HTML or a committed file. Then launch from PowerShell in the same environment.
 
@@ -58,6 +57,6 @@ The dashboard shows **AI enabled** when the provider is configured. A missing ke
 
 ## Pilot boundaries
 
-Run one server process per database. The durable SQLite queue has a single background thread and three attempts per job. This first increment retains polling and SQLite. PostgreSQL, SSE, staff sign-in, budget enforcement, automatic retention cleanup, representative model evaluation and production load testing remain outstanding. Do not expose this development server directly to the public internet.
+The SQLite preview uses one process, polling and a local organizer link. Use the hosted service for staff sign-in and live updates. Both modes support optional AI, linked summaries, moderator review and CSV exports. Real provider quality, production traffic and deployment readiness still need validation for your event.
 
 The OpenAI SDK uses [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) and [embeddings](https://developers.openai.com/api/docs/guides/embeddings). Responses requests set store to false. Review [provider data controls](https://developers.openai.com/api/docs/guides/your-data) before collecting questions.

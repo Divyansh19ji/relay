@@ -29,14 +29,20 @@ article:focus{outline:3px solid var(--blue)}.origin{margin-top:9px;display:flex;
 </main>
 <dialog id="dialog"></dialog><div id="toast" hidden role="status"></div>
 <script>
+const hosted=!!document.documentElement.dataset.hosted
 const $=id=>document.getElementById(id),host=location.pathname==='/host',esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
 let key=location.hash.slice(1),visitor=Math.random().toString(36).slice(2)+Date.now(),state,tab='All',last='',timer,seq=0
-try{visitor=localStorage.relayVisitor||visitor;localStorage.relayVisitor=visitor;if(host){key=key||sessionStorage.relayKey||'';sessionStorage.relayKey=key;history.replaceState(null,'','/host')}}catch{}
+try{visitor=localStorage.relayVisitor||visitor;localStorage.relayVisitor=visitor;if(host&&!hosted){key=key||sessionStorage.relayKey||'';sessionStorage.relayKey=key;history.replaceState(null,'','/host')}}catch{}
 document.body.className=host?'':'attendee '+(location.pathname==='/embed'?'embed':'')
 $('role').textContent=host?'Organizer dashboard':'Audience Q&A'
 function notice(t){clearTimeout(timer);$('toast').textContent=t;$('toast').hidden=false;timer=setTimeout(()=>$('toast').hidden=true,3200)}
 async function api(op,data={}){
- const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({op,visitor,...data}),signal:AbortSignal.timeout(8000)})
+ const url=hosted&&host?'/staff/api':'/api'
+ const headers={'Content-Type':'application/json','X-Relay':'1'}
+ if(!hosted)headers.Authorization='Bearer '+key
+ const res=await fetch(url,{method:'POST',headers,body:JSON.stringify({op,visitor,...data}),signal:AbortSignal.timeout(8000)})
+ if(hosted&&res.status===401){location.replace('/login');throw Error('Session expired')}
+ if(hosted&&res.status===410){stream?.close();document.body.textContent='This event has ended.';throw Error('Event ended')}
  const obj=await res.json();if(!res.ok)throw Error(obj.error||'Request failed');return obj
 }
 async function refresh(){
@@ -50,16 +56,26 @@ async function refresh(){
  $('controls').hidden=$('stats').hidden=$('insights').hidden=!host
  $('noticeAI').textContent=s.ai?'Your question text will be sent to OpenAI for categorization, duplicate review and summaries. Avoid personal details.':''
  $('ask').hidden=host||s.paused
+ if(hosted&&host){
+   $('controls').firstElementChild.hidden=s.role!=='organizer'
+   $('role').textContent=s.role==='organizer'?'Organizer':'Moderator'
+   if(!$('logout')){
+     const button=document.createElement('button')
+     button.id='logout';button.textContent='Sign out'
+     button.onclick=async()=>{const r=await fetch('/logout',{method:'POST',headers:{'X-Relay':'1'}});if(r.ok)location.replace('/');else notice('Sign out failed')}
+     $('controls').append(button)
+   }
+ }
  if(!last)$('cat').innerHTML='<option value="">All categories</option>'+s.cats.map(c=>'<option>'+c+'</option>').join('')
  render();last=signature
- }catch(e){if(n===seq){$('error').hidden=false;$('error').textContent=e.message+' · Retrying…'}}
+ }catch(e){if(n===seq&&$('error')){$('error').hidden=false;$('error').textContent=e.message+' · Retrying…'}}
 }
 async function change(op,data,ok){
  try{await api(op,data);if(ok)ok();await refresh()}catch(e){if($('dialog').open)$('problem').textContent=e.message;else notice(e.message)}
 }
 $('ask').onsubmit=async e=>{
  e.preventDefault();let [body,name,mode,btn]=e.target.elements;btn.disabled=true
- await change('ask',{aiNotice:state.ai,body:body.value,name:name.value,mode:mode.value},()=>{body.value='';clearFilters();$('sort').value='Newest';notice('Question posted')});btn.disabled=false
+ await change('ask',{requestId:crypto.randomUUID?.()||visitor+Date.now(),aiNotice:state.ai,body:body.value,name:name.value,mode:mode.value},()=>{body.value='';clearFilters();$('sort').value='Newest';notice('Question posted')});btn.disabled=false
 }
 function clearFilters(){tab='All';$('search').value=$('cat').value='';render()}
 function filter(c,t=''){$('cat').value=c;$('search').value=t;tab='All';render();$('tabs').scrollIntoView({behavior:'smooth'})}
@@ -103,10 +119,11 @@ function intelligencePanel(rows){
  }).join('')}<small>Grouping keeps every question and vote. Existing groups will be combined.</small>
  <div class="actions">${['confirm','reject'].map((action,i)=>`<button class="${i?'':'primary'}" onclick="change('review',{action:'${action}',id:${pair.a},other:${pair.b}})">${i?'Keep separate':'Group requests'}</button>`).join('')}</div>`:'<small>No suggestions awaiting review.</small>'}
  <hr><h3>AI analysis</h3>
+ ${hosted&&state.ai?`<p><small>${state.worker?'Worker online':'Check worker status'} · ${state.calls} provider calls</small></p>`:''}
  ${state.ai?`<small>${eligible} eligible · ${state.queued} tasks queued · ${state.failed} failed</small>
- ${state.failed?'<p>Check the provider configuration. Local sorting is available.</p><button onclick="retryAI()">Retry failed tasks</button>':''}
+ ${state.failed&&state.role!=='moderator'?'<p>Check the provider configuration. Local sorting is available.</p><button onclick="retryAI()">Retry failed tasks</button>':''}
  ${findings?'<small style="display:block">Generated '+new Date(state.updated*1000).toLocaleTimeString()+' · Verify against sources</small>'+findings:'<p class="muted">Themes will appear here after processing.</p>'}
- ${eligible?'<button onclick="refreshAI()">Update summary</button>':''}`:'<p class="muted">Using keywords and exact matches. Enable AI on the server for semantic matches and summaries.</p>'}
+ ${eligible&&state.role!=='moderator'?'<button onclick="refreshAI()">Update summary</button>':''}`:'<p class="muted">Using keywords and exact matches. Enable AI on the server for semantic matches and summaries.</p>'}
  <hr><h3>Download</h3><div class="actions"><button onclick="csv(false)">All visible CSV</button><button onclick="csv(true)">Unanswered CSV</button>${state.ai&&findings?'<button onclick="summaryFile()">Summary</button>':''}</div></div>`
 }
 function retryAI(){change('retry',{})}
@@ -150,5 +167,15 @@ function share(){
 }
 async function copyText(id,b){$(id).select();try{await navigator.clipboard.writeText($(id).value);b.textContent='Copied ✓'}catch{b.textContent='Press Ctrl+C to copy'}}
 for(let id of ['search','sort','cat'])$(id).oninput=render
-async function poll(){await refresh();setTimeout(poll,2500)}poll()
+let stream=null
+async function poll(){
+ await refresh()
+ setTimeout(poll,stream?.readyState===1?30000:2500)
+}
+poll()
+if(hosted&&window.EventSource){
+ stream=new EventSource('/events')
+ stream.onmessage=()=>refresh()
+ stream.onerror=()=>refresh()
+}
 </script></body></html>
